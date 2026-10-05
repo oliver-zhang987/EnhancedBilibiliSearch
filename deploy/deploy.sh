@@ -1,4 +1,9 @@
 #!/bin/sh
+# Runs on the Hetzner box (DE); Caddy terminates TLS in front of :8020. Search
+# needs the shared, logged-in cookies.txt — without it Bilibili answers 412
+# (or an empty v_voucher risk-control result) outside China.
+# Agent-API keys (EBS_AGENT_KEYS=name:key,...) live in /opt/agent/agent.env,
+# outside the .env this script regenerates; loaded when present.
 set -e
 cd /opt/ebsearch
 VS=/opt/videosummary/.env
@@ -35,15 +40,19 @@ EBS_MIN_PLAY=1000
 EOF
 chmod 600 /opt/ebsearch/.env
 echo "=== build ==="
-# Aliyun PyPI mirror: the official index times out from the mainland.
+# Set PIP_INDEX_URL (e.g. https://mirrors.aliyun.com/pypi/simple/) when
+# building from the mainland, where the official index times out.
 docker build -q -t ebsearch:latest \
-  --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \
+  ${PIP_INDEX_URL:+--build-arg PIP_INDEX_URL=$PIP_INDEX_URL} \
   /opt/ebsearch
+AGENT_ENV=
+[ -f /opt/agent/agent.env ] && AGENT_ENV="--env-file /opt/agent/agent.env"
 docker rm -f ebsearch 2>/dev/null || true
 mkdir -p /opt/ebsearch/data
 docker run -d --name ebsearch --restart unless-stopped --network host -m 300m \
   --env-file /opt/ebsearch/.env \
   --env-file /opt/auth/auth.env \
+  $AGENT_ENV \
   -v /opt/videosummary/cookies.txt:/app/cookies.txt:ro \
   -v /opt/ebsearch/data:/app/data \
   -v /opt/auth:/app/db \
