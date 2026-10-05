@@ -17,10 +17,21 @@ Env:
   EBS_HOST/EBS_PORT   uvicorn bind (default 0.0.0.0:8020).
   EBS_USER_REPORTS_PER_HOUR  per-user sliding-hour cap on /api/research
                       (default 6, 0 = disabled); exceeding it returns HTTP 429.
+  EBS_AGENT_KEYS      ``name:key,name2:key2`` — enables the agent API below for the
+                      operator's own LLM agents (``Authorization: Bearer <key>``);
+                      unset = disabled (404). Agent calls are not metered.
+  EBS_AGENT_SEARCHES_PER_HOUR / EBS_AGENT_REPORTS_PER_HOUR  per-key sliding-hour
+                      caps (default 120 / 20, 0 = disabled).
+
+Agent API:
+  POST /agent/v1/search             one raw Bilibili search page (fast, no LLM)
+  POST /agent/v1/research           full report; blocks up to ``wait`` seconds
+  GET  /agent/v1/research/{job_id}  fetch / wait on a report still running
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -29,12 +40,12 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..account import balance as _credits_balance
 from ..account import build_auth_router as _build_auth_router
@@ -45,6 +56,7 @@ from ..account import refund as _credits_refund
 from ..account import require_user as _require_user
 from ..config import Config
 from ..pipeline import research
+from ..search.client import BilibiliSearchClient
 
 # --------------------------------------------------------------------------- #
 # Paths / static assets
@@ -125,6 +137,8 @@ class _UserRateLimiter:
 
 # Re-initialised inside create_app so test reloads pick up the env var.
 _USER_LIMITER = _UserRateLimiter(0)
+_AGENT_SEARCH_LIMITER = _UserRateLimiter(0)
+_AGENT_REPORT_LIMITER = _UserRateLimiter(0)
 
 
 # --------------------------------------------------------------------------- #
@@ -257,12 +271,104 @@ def _require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Agent API (/agent/v1/*) — the operator's own LLM agents, see module docstring
+# --------------------------------------------------------------------------- #
+_AGENT_MAX_WAIT = 280  # long-polls stay under the reverse proxy's 300s read timeout
+
+
+def _agent_keys() -> Dict[str, str]:
+    """Parse EBS_AGENT_KEYS ("name:key,name2:key2") into {key: name}."""
+    keys: Dict[str, str] = {}
+    for item in os.environ.get("EBS_AGENT_KEYS", "").split(","):
+        name, sep, key = item.strip().partition(":")
+        if sep and name.strip() and key.strip():
+            keys[key.strip()] = name.strip()
+    return keys
+
+
+def _require_agent(authorization: Optional[str] = Header(default=None)) -> str:
+    """Resolve the Bearer key to its agent name (404 when the agent API is off)."""
+    keys = _agent_keys()
+    if not keys:
+        raise HTTPException(status_code=404, detail="Not Found")
+    scheme, _, token = (authorization or "").partition(" ")
+    token = token.strip() if scheme.lower() == "bearer" else ""
+    for key, name in keys.items():
+        if token and hmac.compare_digest(token.encode(), key.encode()):
+            return name
+    raise HTTPException(status_code=401, detail="invalid or missing agent key")
+
+
+def _agent_owner(agent: str) -> str:
+    """History partition for an agent's reports (filesystem-safe)."""
+    return "agent-" + re.sub(r"[^A-Za-z0-9_-]", "_", agent)
+
+
+class AgentSearchRequest(BaseModel):
+    query: str
+    order: Literal["totalrank", "click", "pubdate", "dm", "stow"] = "totalrank"
+    # 0=all, 1=<10min, 2=10-30min, 3=30-60min, 4=>60min
+    duration: int = Field(default=0, ge=0, le=4)
+    page: int = Field(default=1, ge=1, le=50)
+    limit: int = Field(default=20, ge=1, le=20)
+
+
+class AgentResearchRequest(BaseModel):
+    topic: str
+    max_videos: Optional[int] = Field(default=None, ge=1, le=10)
+    duration_filter: Optional[int] = None
+    allow_asr: Optional[bool] = None
+    # Seconds to block for the report (it takes ~1-3 min); 0 returns the job_id.
+    wait: int = Field(default=240, ge=0, le=_AGENT_MAX_WAIT)
+    # "markdown": the rendered report; "json": the structured report dict.
+    format: Literal["markdown", "json"] = "markdown"
+
+
+def _agent_hit(h: Any) -> Dict[str, Any]:
+    """A search hit trimmed to what an LLM can use (no ids/thumbnails/null scores)."""
+    return {
+        "bvid": h.bvid, "url": h.url, "title": h.title, "author": h.author,
+        "duration_sec": h.duration_sec,
+        "pubdate": time.strftime("%Y-%m-%d", time.gmtime(h.pubdate)) if h.pubdate else None,
+        "play": h.play, "danmaku": h.danmaku, "favorites": h.favorites, "comments": h.review,
+        "typename": h.typename, "tags": h.tags, "description": h.description,
+    }
+
+
+def _agent_wait(job: _Job, wait: float) -> None:
+    deadline = time.time() + max(0.0, min(float(wait), _AGENT_MAX_WAIT))
+    while job.status in ("pending", "running") and time.time() < deadline:
+        time.sleep(0.5)
+
+
+def _agent_research_view(job: _Job, fmt: str) -> Dict[str, Any]:
+    snap = job.snapshot()
+    out: Dict[str, Any] = {"job_id": job.id, "topic": job.topic, "status": snap["status"]}
+    if snap["status"] in ("pending", "running"):
+        out["progress"] = snap["progress"][-3:]
+    elif snap["status"] == "error":
+        out["error"] = snap.get("error")
+    else:
+        for k in ("n_candidates", "n_selected", "n_summarized"):
+            out[k] = snap.get(k)
+        if fmt == "json":
+            out["report"] = snap.get("report")
+        else:
+            out["markdown"] = snap.get("markdown")
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # App factory
 # --------------------------------------------------------------------------- #
 def create_app() -> FastAPI:
-    global _USER_LIMITER
+    global _USER_LIMITER, _AGENT_SEARCH_LIMITER, _AGENT_REPORT_LIMITER
     _USER_LIMITER = _UserRateLimiter(
         int(os.environ.get("EBS_USER_REPORTS_PER_HOUR", "6") or "0"))
+    _AGENT_SEARCH_LIMITER = _UserRateLimiter(
+        int(os.environ.get("EBS_AGENT_SEARCHES_PER_HOUR", "120") or "0"))
+    _AGENT_REPORT_LIMITER = _UserRateLimiter(
+        int(os.environ.get("EBS_AGENT_REPORTS_PER_HOUR", "20") or "0"))
 
     app = FastAPI(title="EnhancedBilibiliSearch", version="0.1.0")
 
@@ -371,6 +477,59 @@ def create_app() -> FastAPI:
                 idx = [m for m in _load_index(owner) if m.get("id") != rec_id]
                 _owner_index(owner).write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
         return {"ok": True}
+
+    # ------------------------------------------------------------------ #
+    # Agent API
+    # ------------------------------------------------------------------ #
+    @app.post("/agent/v1/search")
+    def agent_search(req: AgentSearchRequest, agent: str = Depends(_require_agent)) -> Any:
+        """One raw Bilibili search page, in relevance order (no ranking, no LLM)."""
+        query = (req.query or "").strip()
+        if not query:
+            raise HTTPException(status_code=400, detail="query is required")
+        if not _AGENT_SEARCH_LIMITER.is_allowed(agent):
+            raise HTTPException(status_code=429, detail="agent quota exceeded (%d searches/hour)"
+                                % _AGENT_SEARCH_LIMITER.limit)
+        client = BilibiliSearchClient(Config.from_env())
+        try:
+            hits = client.search_page(query, order=req.order, duration=req.duration, page=req.page)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail="%s: %s" % (type(e).__name__, e))
+        return {"query": query, "page": req.page,
+                "results": [_agent_hit(h) for h in hits[:req.limit]]}
+
+    @app.post("/agent/v1/research")
+    def agent_research(req: AgentResearchRequest, agent: str = Depends(_require_agent)) -> Any:
+        """Start a full research report; blocks up to ``wait`` seconds for it."""
+        topic = (req.topic or "").strip()
+        if not topic:
+            raise HTTPException(status_code=400, detail="topic is required")
+        if not _AGENT_REPORT_LIMITER.is_allowed(agent):
+            raise HTTPException(status_code=429, detail="agent quota exceeded (%d reports/hour)"
+                                % _AGENT_REPORT_LIMITER.limit)
+        job_id = uuid.uuid4().hex
+        # Unmetered (user_id None, charged 0); history goes to the agent's own partition.
+        job = _Job(job_id, topic, owner=_agent_owner(agent))
+        _JOBS[job_id] = job
+        overrides = {
+            "max_videos": req.max_videos,
+            "duration_filter": req.duration_filter,
+            "allow_asr": req.allow_asr,
+        }
+        _EXECUTOR.submit(_run_job, job, overrides)
+        _agent_wait(job, req.wait)
+        return _agent_research_view(job, req.format)
+
+    @app.get("/agent/v1/research/{job_id}")
+    def agent_get_research(job_id: str, wait: int = 0,
+                           format: Literal["markdown", "json"] = "markdown",
+                           agent: str = Depends(_require_agent)) -> Any:
+        """Fetch an agent report, optionally blocking up to ``wait`` seconds."""
+        job = _JOBS.get(job_id)
+        if job is None or not job.owner.startswith("agent-"):
+            raise HTTPException(status_code=404, detail="unknown job_id")
+        _agent_wait(job, wait)
+        return _agent_research_view(job, format)
 
     return app
 

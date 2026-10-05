@@ -141,17 +141,36 @@ class BilibiliSearchClient:
         return params
 
     # --- search ------------------------------------------------------------ #
-    def _search_page(self, plan: SearchPlan, page: int) -> List[dict]:
-        params = {"search_type": "video", "keyword": plan.keyword,
-                  "order": plan.order, "page": page, "page_size": 20}
-        if plan.duration:
-            params["duration"] = plan.duration
+    def _search_raw(self, keyword: str, order: str, duration: int, page: int) -> dict:
+        params = {"search_type": "video", "keyword": keyword,
+                  "order": order, "page": page, "page_size": 20}
+        if duration:
+            params["duration"] = duration
         url = _SEARCH + "?" + urllib.parse.urlencode(self._sign(params),
                                                      quote_via=urllib.parse.quote)
-        d = self._get_json(url)
+        return self._get_json(url)
+
+    def _search_page(self, plan: SearchPlan, page: int) -> List[dict]:
+        d = self._search_raw(plan.keyword, plan.order, plan.duration, page)
         if d.get("code") != 0:
             return []
         return (d.get("data") or {}).get("result") or []
+
+    def search_page(self, keyword: str, order: str = "totalrank", duration: int = 0,
+                    page: int = 1) -> List[VideoHit]:
+        """One raw, unranked search page. Unlike the best-effort run_plans, raises
+        RuntimeError when Bilibili refuses (non-zero code, or a ``v_voucher``
+        risk-control challenge in place of results) so a caller can tell "no
+        results" from "blocked"."""
+        d = self._search_raw(keyword, order, duration, page)
+        data = d.get("data") or {}
+        if d.get("code") != 0:
+            raise RuntimeError("bilibili search refused: code=%s %s"
+                               % (d.get("code"), d.get("message") or ""))
+        if "v_voucher" in data and not data.get("result"):
+            raise RuntimeError("bilibili search refused: risk-control challenge (v_voucher); "
+                               "check that cookies.txt is logged in")
+        return [h for h in (self._to_hit(r) for r in data.get("result") or []) if h]
 
     def _to_hit(self, r: dict) -> Optional[VideoHit]:
         bvid = r.get("bvid")
