@@ -8,8 +8,8 @@ from ebsearch.models import TopicReport
 from ebsearch.synthesize.report import synthesize
 
 TOPIC = "大语言模型 RAG 检索增强"
-BV1 = "BV1JLN2z4EZQ"
-BV2 = "BV1pSpWz2ES5"
+BV1 = "BV_SYNTH_RAG_01"
+BV2 = "BV_SYNTH_RAG_02"
 
 
 def _summaries():

@@ -228,8 +228,6 @@ EBS_QUERY_PLAN=1 EBS_COMPRESS_EVIDENCE=1 ebsearch "如何搭建 RAG 知识库" -
 
 在历史记录点「对比报告」，手动指定上次和本次两份同主题报告。网页和接口均去除首尾空白、合并连续空白并转小写，例如 Straße 与 STRAẞE 匹配，与 STRASSE 分开。对比仅在点击「对比所选报告」后执行。接口 `GET /api/history/{before_id}/compare/{after_id}` 仅读取当前登录用户的两份已完成存档，不发起搜索、摘要或模型调用，不扣积分。取消、合成失败、空报告与不同主题不可对比。
 
-历史更正：提交 `841e7a6` 标题中的 casefold 应为 `lower()`，历史报告对比使用小写转换。
-
 「本次新增引用」和「本次未再引用」按来源列表中的 BV 号计算。未再引用不代表视频被删除或观点被推翻。结论仅比较共识与分歧各自内部，先按引用 BV 集合分组，去掉编号和未变化文本，每组剩下唯一一对且 `difflib.SequenceMatcher` 相似度至少为 0.65 时才并列展示两版原文和各自的引用。纯编号重排没有变化。歧义、无效引用和超过 2,000 字的结论跳过。相似度只用于匹配文本。
 
 ### 优先近期
@@ -262,7 +260,7 @@ EBS_QUERY_PLAN=1 EBS_COMPRESS_EVIDENCE=1 ebsearch "如何搭建 RAG 知识库" -
 python -m ebsearch.citation_eval tests/fixtures/rag_research.json --gate
 python -m ebsearch.compare tests/fixtures/rag_research.json --plan
 python -m pytest -q tests/test_research_golden.py  # 安装 dev extra 后可跑
-python -m pytest -qs tests/test_default_bytes.py  # 需要本地含基准提交 6fbb1f8
+python -m pytest -qs tests/test_default_bytes.py  # 需要本地含基准提交 79d64d3aba68f7357d74ed1987a1735b926632fd
 node --test tests/web_features.test.cjs tests/web_poll.test.cjs  # Node 25 显式指定文件
 ```
 

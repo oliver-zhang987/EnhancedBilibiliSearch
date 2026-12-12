@@ -4,7 +4,7 @@ from __future__ import annotations
 from ebsearch.models import TopicReport
 from ebsearch.render.markdown import render_markdown
 
-BV = "BV1JLN2z4EZQ"
+BV = "BV_SYNTH_RAG_01"
 
 
 def _report() -> TopicReport:

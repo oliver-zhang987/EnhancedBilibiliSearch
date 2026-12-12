@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy
 
-**适用产品：EnhancedBilibiliSearch（EBSearch，`search.natsuki987.cn`）**
+**适用产品：EnhancedBilibiliSearch（EBSearch）**
 **关联产品：AIVideoSummary 共用同一账号系统，本政策同样适用。**
 
 > 生效日期：以注册页面展示版本为准
@@ -87,9 +87,9 @@
 
 ## 九、联系我们
 
-如对本政策或您的个人信息有任何疑问、投诉或行使上述权利，请联系：
+如需咨询、投诉或行使上述权利，请在本项目的 [GitHub Issues](https://github.com/oliver-zhang987/EnhancedBilibiliSearch/issues) 新建议题，仅说明请求类型，例如「希望注销账号，请提供私下联系渠道」。
 
-- **邮箱**：zhang.fu@northeastern.edu
+**议题和回复对所有人公开。** 请勿发布手机号、验证码、账号标识、令牌、截图或其他个人信息。需要核实身份或提供具体资料时，请先等维护者告知私下联系的方式。
 
 我们将在合理期限内回复您的请求。
 

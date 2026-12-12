@@ -53,11 +53,11 @@ def _fake_research(topic, cfg=None, *, logger=None, cancel_event=None):
 
 
 def _hits():
-    return [VideoHit(bvid="BV1xx411c7aa", aid=1, title="高斯泼溅入门", author="UP甲", mid=9,
+    return [VideoHit(bvid="BV_SYNTH_AGENT", aid=1, title="高斯泼溅入门", author="UP甲", mid=9,
                      play=12345, danmaku=67, favorites=89, review=10, pubdate=1767225600,
                      duration_sec=600, description="简介", tags=["3D"], typename="科学科普",
                      rank_score=0.0, hit_columns=["title"], pic="http://pic",
-                     url="https://www.bilibili.com/video/BV1xx411c7aa")] * 5
+                     url="https://www.bilibili.com/video/BV_SYNTH_AGENT")] * 5
 
 
 @pytest.fixture()
@@ -106,7 +106,7 @@ def test_search_returns_trimmed_hits(client):
     body = r.json()
     assert body["query"] == "高斯泼溅" and len(body["results"]) == 2
     hit = body["results"][0]
-    assert hit["bvid"] == "BV1xx411c7aa" and hit["comments"] == 10
+    assert hit["bvid"] == "BV_SYNTH_AGENT" and hit["comments"] == 10
     assert hit["pubdate"] == "2026-01-01"
     for dropped in ("aid", "mid", "pic", "rank_score", "hit_columns"):
         assert dropped not in hit
@@ -193,11 +193,11 @@ def _client_returning(monkeypatch, payload):
 
 
 def test_search_page_parses_rows(monkeypatch):
-    row = {"bvid": "BV1xx411c7aa", "aid": 1, "title": "<em class=\"keyword\">高斯</em>泼溅",
+    row = {"bvid": "BV_SYNTH_AGENT", "aid": 1, "title": "<em class=\"keyword\">高斯</em>泼溅",
            "duration": "10:00", "play": 5, "tag": "3D,建模"}
     hits = _client_returning(monkeypatch, {"code": 0, "data": {"result": [row, {"bvid": ""}]}}) \
         .search_page("高斯泼溅")
-    assert [h.bvid for h in hits] == ["BV1xx411c7aa"]        # junk row dropped
+    assert [h.bvid for h in hits] == ["BV_SYNTH_AGENT"]        # junk row dropped
     assert hits[0].title == "高斯泼溅" and hits[0].duration_sec == 600
 
 

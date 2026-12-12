@@ -7,7 +7,7 @@
 
 ## EBSearch 专属要点
 
-- **形态**：网站（FastAPI + 单页 Web）+ REST API；部署于中国大陆阿里云，`search.natsuki987.cn`。
+- **形态**：网站（FastAPI + 单页 Web）+ REST API；部署于中国大陆阿里云。
 - **功能**：主题 → 检索并排序 B 站视频 → 逐个总结（复用 AIVideoSummary 后端 `/api/jobs`）→ 用强模型合成**一份研究报告**。
 - **账号/积分**：`ebsearch/account/` 与 AIVideoSummary 的 `account/` 代码一致；注册同样**手机号 + 邀请码 + 短信验证码**、JWT 鉴权、积分计量、**无真实支付**。计费表中含「报告基础 + 每视频 + 强模型附加」积分项。
 
@@ -29,7 +29,7 @@
 
 ## 隐私政策
 
-EBSearch 用户隐私政策见本仓库 `PRIVACY.md`（内容与 AIVideoSummary 版本一致，因共用账号系统）。
+EBSearch 与 AIVideoSummary 共用账号系统。有关个人信息处理和用户权利，请参阅[隐私政策](PRIVACY.md)。如需联系维护者，请在 [GitHub Issues](https://github.com/oliver-zhang987/EnhancedBilibiliSearch/issues) 仅说明请求类型。议题公开，请勿提交个人信息或账号凭证。
 
 ---
 *权威与完整内容以 `videoSummary/COMPLIANCE.md` 为准。本文件不构成法律意见。*

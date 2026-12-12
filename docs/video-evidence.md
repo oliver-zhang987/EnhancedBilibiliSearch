@@ -36,4 +36,4 @@
 
 用 `python -m ebsearch.compare tests/fixtures/excerpts_research.json --plan` 回放最后一行。其他行使用对应样例的内存副本，将 `vs_evidence` 和 `evidence_cards` 设为表中开关。线上用量以模型服务返回的 `report.cost.input_tokens`、`output_tokens` 为准。
 
-`python -m pytest -qs tests/test_default_bytes.py` 从本地 Git 归档读取基准 `6fbb1f8`，固定时间并拦截 HTTP。四个虚构样例 × 六种报告 × 压缩开关 × 卡片开关 × 正常与非 JSON 回答，共 192 组。每组对比合成 HTTP 请求体、报告 JSON、Markdown 和 Obsidian，另有 16 项字幕与 ASR 扇出请求、轮询地址及序列化结果，共 784 项。缺少基准提交时默认失败，请获取含该提交的分支历史。只有明确设置 `EBS_SKIP_MISSING_BASELINE=1` 才会在基准缺失时跳过。此差分不覆盖网页静态文件、OpenAPI 或显式配置环境开关后的行为。
+`python -m pytest -qs tests/test_default_bytes.py` 从本地 Git 归档读取基准 `79d64d3aba68f7357d74ed1987a1735b926632fd`，固定时间并拦截 HTTP。四个虚构样例 × 六种报告 × 压缩开关 × 卡片开关 × 正常与非 JSON 回答，共 192 组。每组对比合成 HTTP 请求体、报告 JSON、Markdown 和 Obsidian，另有 16 项字幕与 ASR 扇出请求、轮询地址及序列化结果，共 784 项。缺少基准提交时默认失败，请获取含该提交的分支历史。只有明确设置 `EBS_SKIP_MISSING_BASELINE=1` 才会在基准缺失时跳过。此差分不覆盖网页静态文件、OpenAPI 或显式配置环境开关后的行为。
