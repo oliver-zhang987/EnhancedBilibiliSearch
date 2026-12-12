@@ -1,8 +1,9 @@
 """Fan-out: summarize each selected video by REUSING the AIVideoSummary backend.
 
 We call the deployed backend's ``POST /api/jobs`` (type=url) and poll. This inherits the
-backend's Bilibili cookies, ASR relay, and content-addressed cache (re-running a topic
-or a previously-seen video is then free). Stdlib only.
+backend's Bilibili cookies, ASR relay and content-addressed cache. Submit even on
+repeat searches: the backend checks creator opt-outs before consulting its cache.
+Only explicit cache hits count as reuse. Stdlib only.
 
 Subtitle policy (cfg.allow_asr): human subtitles are always used (free + best). When
 allow_asr is on, videos with only AI captions are re-transcribed via a `force_asr` url
@@ -12,9 +13,13 @@ are reused as-is. The duration filter + selection remain the main cost gates.
 from __future__ import annotations
 
 import json
+import math
+import socket
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Dict, List, Optional
 
 from ..models import ScoredHit, VideoSummary
@@ -37,11 +42,33 @@ def _get(url: str, api_key: Optional[str], timeout: float = 30.0) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
+def _rejected_before_creation(exc: Exception) -> bool:
+    # videoSummary validates before preauthorization and enqueue. An ambiguous
+    # POST failure (timeout, disconnect, 5xx, malformed 202) is NOT replayable.
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (400, 422)
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
+
+
+def _saved_cny(result: dict) -> Optional[float]:
+    """The cached result's original list-price estimate, not a new charge."""
+    cost = result.get("cost")
+    estimate = cost.get("estimate") if isinstance(cost, dict) else None
+    if not isinstance(estimate, dict) or estimate.get("currency") != "CNY":
+        return None
+    amount = estimate.get("amount")
+    if type(amount) in (int, float) and 0 <= amount < math.inf:
+        return float(amount)
+    return None
+
+
 def summarize_selected(
     selected: List[ScoredHit],
     cfg,
     *,
     client=None,
+    cancel_event: Optional[Event] = None,
     poll_interval: float = 6.0,
     per_video_timeout: float = 420.0,
     fetch_delay: float = 1.0,
@@ -58,16 +85,21 @@ def summarize_selected(
     dominated by the slowest single video rather than the sum. Returns one VideoSummary
     per input.
     """
+    cancel_event = cancel_event or Event()
     base = cfg.backend_url.rstrip("/")
     key = cfg.backend_api_key
     log = logger or (lambda *a, **k: None)
     allow_asr = getattr(cfg, "allow_asr", False)
+    request_evidence = getattr(cfg, "vs_evidence", False)
 
     # 1) submit — subtitle -> transcript job; else (opt-in) ASR url job.
     # Fetch + submit run in parallel across videos (the old serial 1s-per-video loop
     # was pure latency). The pool is capped to stay gentle on Bilibili's WBI endpoint.
     def _submit_one(sh: ScoredHit):
         hit = sh.hit
+        cancelled = (hit.bvid, {"hit": hit, "job_id": None, "error": "cancelled"})
+        if cancel_event.is_set():
+            return cancelled
         segs, media, kind = [], None, "none"   # kind: human | ai | none
         if client is not None:
             try:
@@ -75,25 +107,30 @@ def summarize_selected(
             except Exception as e:
                 log("subtitle fetch failed %s: %s" % (hit.bvid, e))
                 segs, kind = [], "none"
+        # Cancellation can arrive while subtitle I/O is in flight.
+        if cancel_event.is_set():
+            return cancelled
         try:
-            if kind == "human" and segs:
-                # human subtitle: best quality + free, always use it
-                resp = _post("%s/api/jobs" % base,
-                             {"type": "transcript", "media": media, "segments": segs}, key)
-                return hit.bvid, {"hit": hit, "job_id": resp.get("job_id"), "error": None}
+            if segs and (kind == "human" or not allow_asr):
+                body = {"type": "transcript", "media": media, "segments": segs}
             elif allow_asr:
-                # only AI captions (or none): re-transcribe with whisper for quality
-                # (force_asr makes the backend skip subtitles instead of reusing them)
-                resp = _post("%s/api/jobs" % base,
-                             {"type": "url", "url": hit.url, "force_asr": True}, key)
-                return hit.bvid, {"hit": hit, "job_id": resp.get("job_id"), "error": None}
-            elif segs:
-                # AI captions, ASR off: use them rather than nothing
-                resp = _post("%s/api/jobs" % base,
-                             {"type": "transcript", "media": media, "segments": segs}, key)
-                return hit.bvid, {"hit": hit, "job_id": resp.get("job_id"), "error": None}
+                body = {"type": "url", "url": hit.url, "force_asr": True}
             else:
                 return hit.bvid, {"hit": hit, "job_id": None, "error": "无字幕（未开启ASR）"}
+
+            url = "%s/api/jobs" % base
+            evidence = request_evidence
+            try:
+                resp = _post(url, {**body, "include_evidence": True} if evidence else body, key)
+            except Exception as exc:
+                if not evidence or not _rejected_before_creation(exc):
+                    raise
+                if cancel_event.is_set():
+                    return cancelled
+                evidence = False
+                resp = _post(url, body, key)
+            return hit.bvid, {"hit": hit, "job_id": resp.get("job_id"), "error": None,
+                              "evidence": evidence}
         except Exception as e:
             # HTTP 451 = the backend's creator opt-out blocklist (legal takedown).
             # Skip just this video; the rest of the report proceeds without it.
@@ -115,7 +152,8 @@ def summarize_selected(
             for bv, info in pool.map(_submit_one, selected):
                 jobs[bv] = info
 
-    # 2) poll outstanding until done/error or timeout
+    # Submitted jobs may already be billable. Drain them even on cancellation
+    # so their completed evidence and the corresponding charges are preserved.
     results: Dict[str, VideoSummary] = {}
     deadline = time.time() + per_video_timeout
     pending = {bv for bv, j in jobs.items() if j["job_id"]}
@@ -134,9 +172,17 @@ def summarize_selected(
         round_i += 1
         for bv in list(pending):
             j = jobs[bv]
+            url = "%s/api/jobs/%s" % (base, j["job_id"]) + j.get("query", "")
             try:
-                st = _get("%s/api/jobs/%s" % (base, j["job_id"]), key)
-            except Exception as e:
+                st = _get(url, key)
+                if not isinstance(st, dict) or "status" not in st:
+                    raise ValueError("invalid job view")
+            except Exception:
+                if j["evidence"]:
+                    # Omission inherits the POST setting. Explicitly disable
+                    # the view for this job on subsequent reads, never resubmit.
+                    j["evidence"] = False
+                    j["query"] = "?include_evidence=false"
                 continue  # transient; retry next round
             status = st.get("status")
             if status == "done":
@@ -144,9 +190,12 @@ def summarize_selected(
                 res = st.get("result") or {}
                 summary = res.get("summary")
                 src = ((res.get("transcript") or {}).get("origin") or "").split("+")[0]
-                results[bv] = VideoSummary(bvid=bv, title=h.title, url=h.url,
-                                           summary=summary, source=src,
-                                           ok=bool(summary), error=None if summary else "empty")
+                reused = bool(summary) and st.get("from_cache") is True
+                results[bv] = VideoSummary(
+                    bvid=bv, title=h.title, url=h.url, summary=summary, source=src,
+                    ok=bool(summary), error=None if summary else "empty",
+                    from_cache=reused, saved_cny=_saved_cny(res) if reused else None,
+                )
                 pending.discard(bv)
                 log("summarized %s (%s)" % (bv, src or "?"))
             elif status == "error":

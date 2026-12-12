@@ -55,7 +55,10 @@ from ..account import init_db as _account_init_db
 from ..account import refund as _credits_refund
 from ..account import require_user as _require_user
 from ..config import Config
+from ..history_diff import compare_reports
+from ..models import TopicReport
 from ..pipeline import research
+from ..render import obsidian_frontmatter
 from ..search.client import BilibiliSearchClient
 
 # --------------------------------------------------------------------------- #
@@ -72,7 +75,7 @@ class _Job:
     """A single research run. Mutated from the worker thread, read by the API."""
 
     __slots__ = ("id", "topic", "owner", "user_id", "charged",
-                 "status", "progress", "result", "error", "_lock")
+                 "status", "progress", "result", "error", "_lock", "cancel_event")
 
     def __init__(self, job_id: str, topic: str, owner: str = "_shared",
                  user_id: Optional[int] = None, charged: int = 0) -> None:
@@ -81,7 +84,8 @@ class _Job:
         self.owner = owner               # per-user history partition (str(user_id))
         self.user_id = user_id           # who to bill/refund
         self.charged = int(charged)      # credits pre-authorized for this run
-        self.status = "pending"          # pending | running | done | error
+        self.status = "pending"          # pending | running | done | cancelled | error
+        self.cancel_event = threading.Event()
         self.progress: List[str] = []
         self.result: Optional[Dict[str, Any]] = None
         self.error: Optional[str] = None
@@ -97,7 +101,7 @@ class _Job:
                 "status": self.status,
                 "progress": list(self.progress),
             }
-            if self.status == "done" and self.result is not None:
+            if self.status in ("done", "cancelled") and self.result is not None:
                 out.update(self.result)
             if self.status == "error":
                 out["error"] = self.error or "unknown error"
@@ -176,6 +180,21 @@ def _load_index(owner: str) -> List[Dict[str, Any]]:
         return []
 
 
+class _ReportJSON(JSONResponse):
+    """Keep lone surrogates escaped even in legacy history and Markdown bodies."""
+
+    def render(self, content: Any) -> bytes:
+        return json.dumps(content, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
+
+
+def _web_report(data: Dict[str, Any]) -> JSONResponse:
+    """Add only the note header to live and saved reports, keeping one Markdown body."""
+    if data.get("markdown"):
+        report = TopicReport.from_dict({"topic": data.get("topic", ""), **(data.get("report") or {})})
+        data["obsidian_frontmatter"] = obsidian_frontmatter(report)
+    return _ReportJSON(data)
+
+
 def _hist_save(job: "_Job", result: Dict[str, Any]) -> None:
     """Write the finished report to the job owner's history (best-effort)."""
     try:
@@ -194,7 +213,7 @@ def _hist_save(job: "_Job", result: Dict[str, Any]) -> None:
         with _HIST_LOCK:
             d.mkdir(parents=True, exist_ok=True)
             (d / (job.id + ".json")).write_text(
-                json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+                json.dumps(rec), encoding="utf-8")
             idx = [m for m in _load_index(owner) if m.get("id") != job.id]
             idx.insert(0, meta)
             for old in idx[_HIST_MAX:]:  # trim oldest beyond the cap
@@ -203,21 +222,23 @@ def _hist_save(job: "_Job", result: Dict[str, Any]) -> None:
                 except OSError:
                     pass
             idx = idx[:_HIST_MAX]
-            _owner_index(owner).write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+            _owner_index(owner).write_text(json.dumps(idx), encoding="utf-8")
     except Exception:
         pass
 
 
 def _run_job(job: _Job, overrides: Dict[str, Any]) -> None:
-    job.status = "running"
+    with job._lock:
+        job.status = "running"
     job.log("任务已启动…")
     try:
         cfg = Config.from_env()
         for k, v in overrides.items():
             if v is not None and hasattr(cfg, k):
                 setattr(cfg, k, v)
-        res = research(job.topic, cfg, logger=job.log)
-        job.result = {
+        cfg.max_videos = min(10, max(1, cfg.max_videos))
+        res = research(job.topic, cfg, logger=job.log, cancel_event=job.cancel_event)
+        result = {
             "markdown": res.markdown,
             "report": res.report.to_dict(),
             "n_candidates": res.n_candidates,
@@ -225,19 +246,29 @@ def _run_job(job: _Job, overrides: Dict[str, Any]) -> None:
             "n_summarized": res.n_summarized,
             "stages": res.stages,
         }
-        job.log(
-            "完成：%d 候选 → %d 入选 → %d 摘要"
-            % (res.n_candidates, res.n_selected, res.n_summarized)
-        )
-        # Empty report produced nothing useful → refund (fair billing).
-        if res.n_summarized == 0 and job.user_id is not None and job.charged > 0:
-            _credits_refund(job.user_id, job.charged, "empty report refund", job.id)
-            job.charged = 0
-        _hist_save(job, job.result)
-        job.status = "done"
+        # A synthesis already in flight can finish normally after DELETE.
+        # Settle from the actual outcome, never from the request flag alone.
+        cancelled = res.stages.get("cancelled", False)
+        job.log("%s：%d 候选 → %d 入选 → %d 摘要"
+                % ("已取消" if cancelled else "完成", res.n_candidates, res.n_selected, res.n_summarized))
+        if job.user_id is not None and job.charged > 0 and (cancelled or not res.n_summarized):
+            # Retain one attempted plan and completed videos, never the base/pro fees.
+            planning = (result["report"].get("cost") or {}).get("planning") or {}
+            actual = _cost_report(res.n_summarized, planning=planning.get("calls", 0) > 0) - _cost_report(0)
+            amount = max(0, job.charged - max(0, actual))
+            if amount > 0:
+                reason = "cancelled report refund" if cancelled else "empty report refund"
+                _credits_refund(job.user_id, amount, reason, job.id)
+                job.charged -= amount
+        if not cancelled or res.n_summarized:
+            _hist_save(job, result)
+        # Publish the terminal state and payload together, after all I/O.
+        with job._lock:
+            job.result = result
+            job.status = "cancelled" if cancelled else "done"
     except Exception as e:  # surface to the client; keep the server alive
-        job.error = "%s: %s" % (type(e).__name__, e)
-        job.log("出错：%s" % job.error)
+        error = "%s: %s" % (type(e).__name__, e)
+        job.log("出错：%s" % error)
         # Refund the pre-authorized credits on failure.
         if job.user_id is not None and job.charged > 0:
             try:
@@ -245,7 +276,9 @@ def _run_job(job: _Job, overrides: Dict[str, Any]) -> None:
                 job.charged = 0
             except Exception:
                 pass
-        job.status = "error"
+        with job._lock:
+            job.error = error
+            job.status = "error"
 
 
 # --------------------------------------------------------------------------- #
@@ -253,8 +286,10 @@ def _run_job(job: _Job, overrides: Dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 class ResearchRequest(BaseModel):
     topic: str
-    max_videos: Optional[int] = None
+    max_videos: Optional[int] = Field(default=None, ge=1, le=10)
     duration_filter: Optional[int] = None
+    prefer_recent: Optional[bool] = None
+    evidence_cards: Optional[bool] = None
     allow_asr: Optional[bool] = None
     query_expand: Optional[bool] = None
     query_suggest: Optional[bool] = None
@@ -317,6 +352,8 @@ class AgentResearchRequest(BaseModel):
     topic: str
     max_videos: Optional[int] = Field(default=None, ge=1, le=10)
     duration_filter: Optional[int] = None
+    prefer_recent: Optional[bool] = None
+    evidence_cards: Optional[bool] = None
     allow_asr: Optional[bool] = None
     # Seconds to block for the report (it takes ~1-3 min); 0 returns the job_id.
     wait: int = Field(default=240, ge=0, le=_AGENT_MAX_WAIT)
@@ -337,7 +374,10 @@ def _agent_hit(h: Any) -> Dict[str, Any]:
 
 def _agent_wait(job: _Job, wait: float) -> None:
     deadline = time.time() + max(0.0, min(float(wait), _AGENT_MAX_WAIT))
-    while job.status in ("pending", "running") and time.time() < deadline:
+    while time.time() < deadline:
+        with job._lock:
+            if job.status not in ("pending", "running"):
+                return
         time.sleep(0.5)
 
 
@@ -418,8 +458,9 @@ def create_app() -> FastAPI:
         # Credit gate: charge the report up front (base + per-video + pro-synth extra),
         # refunded on failure / empty result by _run_job.
         cfg = Config.from_env()
-        n_videos = req.max_videos if req.max_videos else getattr(cfg, "max_videos", 4)
-        cost = _cost_report(int(n_videos), getattr(cfg, "synth_model", None))
+        n_videos = req.max_videos or min(10, max(1, cfg.max_videos))
+        cost = _cost_report(int(n_videos), getattr(cfg, "synth_model", None),
+                            planning=bool(cfg.query_plan and cfg.llm_api_key))
         job_id = uuid.uuid4().hex
         if not _credits_deduct(user_id, cost, "report preauth", job_id):
             raise HTTPException(
@@ -430,8 +471,10 @@ def create_app() -> FastAPI:
         job = _Job(job_id, topic, owner=str(user_id), user_id=user_id, charged=cost)
         _JOBS[job_id] = job
         overrides = {
-            "max_videos": req.max_videos,
+            "max_videos": n_videos,
             "duration_filter": req.duration_filter,
+            "prefer_recent": req.prefer_recent,
+            "evidence_cards": req.evidence_cards,
             "allow_asr": req.allow_asr,
             "query_expand": req.query_expand,
             "query_suggest": req.query_suggest,
@@ -440,27 +483,58 @@ def create_app() -> FastAPI:
         _EXECUTOR.submit(_run_job, job, overrides)
         return {"job_id": job_id}
 
-    @app.get("/api/research/{job_id}")
-    def get_research(job_id: str, user_id: int = Depends(_require_user)) -> Any:
+    def owned_job(job_id: str, user_id: int = Depends(_require_user)) -> _Job:
         job = _JOBS.get(job_id)
         # Only the user that started a job may poll it.
         if job is None or job.owner != str(user_id):
             raise HTTPException(status_code=404, detail="unknown job_id")
-        return JSONResponse(job.snapshot())
+        return job
+
+    @app.get("/api/research/{job_id}")
+    def get_research(job: _Job = Depends(owned_job)) -> Any:
+        return _web_report(job.snapshot())
+
+    @app.delete("/api/research/{job_id}", status_code=202)
+    def cancel_research(job: _Job = Depends(owned_job)) -> Dict[str, str]:
+        """Request cancellation. The worker alone settles the preauthorization."""
+        with job._lock:
+            if job.status in ("pending", "running"):
+                job.cancel_event.set()
+                return {"status": "cancelling"}
+            return {"status": job.status}
 
     @app.get("/api/history")
     def history_list(user_id: int = Depends(_require_user)) -> Any:
         with _HIST_LOCK:
-            return JSONResponse(_load_index(str(user_id)))
+            return _ReportJSON(_load_index(str(user_id)))
+
+    def history_record(rec_id: str, user_id: int) -> dict:
+        if not _ID_RE.fullmatch(rec_id):
+            raise HTTPException(status_code=404, detail="not found")
+        p = _owner_dir(str(user_id)) / (rec_id + ".json")
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise HTTPException(status_code=404, detail="not found")
+        if not isinstance(rec, dict) or rec.get("id") != rec_id:
+            raise HTTPException(status_code=404, detail="not found")
+        return rec
 
     @app.get("/api/history/{rec_id}")
     def history_get(rec_id: str, user_id: int = Depends(_require_user)) -> Any:
-        if not _ID_RE.match(rec_id):
-            raise HTTPException(status_code=404, detail="not found")
-        p = _owner_dir(str(user_id)) / (rec_id + ".json")
-        if not p.is_file():
-            raise HTTPException(status_code=404, detail="not found")
-        return JSONResponse(json.loads(p.read_text(encoding="utf-8")))
+        return _web_report(history_record(rec_id, user_id))
+
+    @app.get("/api/history/{before_id}/compare/{after_id}")
+    def history_compare(before_id: str, after_id: str, user_id: int = Depends(_require_user)) -> Any:
+        with _HIST_LOCK:
+            before = history_record(before_id, user_id)
+            after = history_record(after_id, user_id)
+        if before_id == after_id:
+            raise HTTPException(status_code=400, detail="请选择两份不同的报告。")
+        try:
+            return _ReportJSON(compare_reports(before, after))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.delete("/api/history/{rec_id}")
     def history_delete(rec_id: str, user_id: int = Depends(_require_user)) -> Dict[str, bool]:
@@ -475,7 +549,7 @@ def create_app() -> FastAPI:
                 except OSError:
                     pass
                 idx = [m for m in _load_index(owner) if m.get("id") != rec_id]
-                _owner_index(owner).write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+                _owner_index(owner).write_text(json.dumps(idx), encoding="utf-8")
         return {"ok": True}
 
     # ------------------------------------------------------------------ #
@@ -514,6 +588,8 @@ def create_app() -> FastAPI:
         overrides = {
             "max_videos": req.max_videos,
             "duration_filter": req.duration_filter,
+            "prefer_recent": req.prefer_recent,
+            "evidence_cards": req.evidence_cards,
             "allow_asr": req.allow_asr,
         }
         _EXECUTOR.submit(_run_job, job, overrides)

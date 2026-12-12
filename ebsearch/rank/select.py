@@ -59,6 +59,7 @@ RECENCY_HALFLIFE_DAYS = 540.0   # ~18 months; RAG content older than that is sta
 # Off-topic guard: if the title/tags don't mention the topic's core tokens at all and
 # B站 didn't flag a title/tag hit, the result is probably a tangential popular video.
 TOPIC_TOKEN_MIN_HITS = 1
+RECENT_DAYS = 30
 
 
 def _now() -> float:
@@ -215,6 +216,18 @@ def _score_hit(hit: VideoHit, n: int, now: float, pool_max_play: int) -> ScoredH
     return ScoredHit(hit=hit, score=round(score, 4), reasons=reasons)
 
 
+def _recent_match(hit, tokens, now):
+    """Require lexical evidence from the original topic, even for title hits
+    returned by a subquery. Avoid ASCII substring matches like RAG in storage.
+    """
+    if not tokens or not hit.pubdate or not 0 <= now - hit.pubdate <= RECENT_DAYS * 86400:
+        return 0
+    text = " ".join([hit.title, *(hit.tags or [])]).lower()
+    words = set(re.findall("[a-z0-9]+", text))
+    matches = sum(token in (words if token.isascii() else text) for token in tokens)
+    return matches if matches >= math.ceil(len(tokens) * 0.6) else 0
+
+
 def select(
     hits: List[VideoHit],
     cfg: "Config",
@@ -222,6 +235,7 @@ def select(
     *,
     use_llm: Optional[bool] = None,
     llm_call=None,
+    coverage: Optional[dict[str, set[str]]] = None,
 ) -> List[ScoredHit]:
     """Pick the top ``cfg.max_videos`` videos to summarize for ``topic``.
 
@@ -261,6 +275,8 @@ def select(
     pool_max_play = max((h.play for h in hits), default=1)
 
     # Stamp positional rank onto each hit (input order is the relevance order).
+    prefer_recent = getattr(cfg, "prefer_recent", False)
+    recent = []
     survivors: List[ScoredHit] = []
     for idx, h in enumerate(hits):
         pos = getattr(h, "pos", None)
@@ -272,11 +288,18 @@ def select(
         except Exception:
             pass
         reason = _passes_hard_filters(h, cfg, tokens, max_duration_sec)
-        if reason is not None:
+        # The play threshold is the only filter the reserved slot may relax.
+        if reason is not None and not (prefer_recent and reason == "low_play"):
+            continue
+        matches = _recent_match(h, tokens, now) if prefer_recent else 0
+        if reason and not matches:
             continue
         sh = _score_hit(h, n, now, pool_max_play)
         sh.reasons["pos"] = pos
-        survivors.append(sh)
+        if matches:
+            recent.append((matches, sh))
+        if reason is None:
+            survivors.append(sh)
 
     survivors.sort(key=lambda s: s.score, reverse=True)
 
@@ -289,7 +312,40 @@ def select(
         if reranked:
             survivors = reranked + [s for s in survivors if s not in reranked]
 
-    return survivors[:max_videos]
+    if coverage:
+        # Greedy set cover on search provenance. Stable ties preserve reranking.
+        chosen = []
+        covered = set()
+        while survivors and len(chosen) < max_videos:
+            best = max(survivors, key=lambda s: len(coverage.get(s.hit.bvid, set()) - covered))
+            questions = coverage.get(best.hit.bvid, set())
+            if not questions - covered:
+                break
+            covered.update(questions)
+            if prefer_recent:
+                best.reasons["selection_reason"] = "补充子问题覆盖"
+            chosen.append(best)
+            survivors.remove(best)
+        survivors = chosen + survivors
+    selected = survivors[:max_videos]
+    if not prefer_recent:
+        return selected
+
+    if recent and max_videos > 0:
+        _, pick = max(recent, key=lambda pair: (pair[0], pair[1].hit.pubdate, pair[1].score))
+        existing = next((s for s in selected if s.hit.bvid == pick.hit.bvid), None)
+        if existing is None:
+            selected = selected[:max_videos - 1] + [pick]
+        else:
+            pick = existing
+        reason = f"近 {RECENT_DAYS} 天发布，主题高度匹配"
+        if pick.hit.play < getattr(cfg, "min_play", 1000):
+            reason += "（放宽播放门槛）"
+        pick.reasons["selection_reason"] = reason
+    for item in selected:
+        reason = "模型重排" if "llm_rank" in item.reasons else "综合排序（搜索位置、匹配度、播放、时效和时长）"
+        item.reasons.setdefault("selection_reason", reason)
+    return selected
 
 
 # --------------------------------------------------------------------------- #

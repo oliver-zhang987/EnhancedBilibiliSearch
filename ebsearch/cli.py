@@ -7,6 +7,7 @@ import sys
 
 from .config import Config
 from .pipeline import research
+from .render import render_obsidian
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -37,6 +38,10 @@ def main(argv=None) -> int:
     p.add_argument("--expand", action="store_true", help="LLM query expansion")
     p.add_argument("--suggest", action="store_true", help="use B站 suggest to normalize the query")
     p.add_argument("--rerank", action="store_true", help="cheap-LLM rerank of candidates")
+    p.add_argument("--prefer-recent", action="store_true", help="reserve one relevant recent video")
+    p.add_argument("--evidence-cards", action="store_true", help="show timed evidence by claim")
+    p.add_argument("--obsidian", action="store_true",
+                   help="export an Obsidian note with YAML properties and source BV IDs")
     p.add_argument("--out", help="write Markdown to this file instead of stdout")
     p.add_argument("--json", dest="as_json", action="store_true",
                    help="also print the TopicReport JSON to stderr")
@@ -57,19 +62,24 @@ def main(argv=None) -> int:
         cfg.query_expand = True
     if args.suggest:
         cfg.query_suggest = True
+    if args.prefer_recent:
+        cfg.prefer_recent = True
+    if args.evidence_cards:
+        cfg.evidence_cards = True
     if args.rerank:
         cfg.allow_llm_rerank = True
 
     log = (lambda *a, **k: None) if args.quiet else (lambda m: print("· %s" % m, file=sys.stderr))
     res = research(args.topic, cfg, logger=log)
 
+    text = render_obsidian(res.report, markdown=res.markdown) if args.obsidian else res.markdown
     if args.out:
-        with open(args.out, "w") as f:
-            f.write(res.markdown)
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text)
         print("wrote %s (%d candidates -> %d selected -> %d summarized)"
               % (args.out, res.n_candidates, res.n_selected, res.n_summarized), file=sys.stderr)
     else:
-        sys.stdout.write(res.markdown)
+        sys.stdout.write(text)
 
     if args.as_json:
         json.dump(res.report.to_dict(), sys.stderr, ensure_ascii=False, indent=2)

@@ -18,6 +18,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from threading import Event
 from typing import Any, Callable, Dict, List, Optional
 
 from ..models import VideoHit
@@ -97,8 +98,10 @@ def _load_cookies(path: Optional[str]) -> Dict[str, str]:
 class BilibiliSearchClient:
     """Search Bilibili by topic. Construct once (caches WBI keys for the day)."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, *, cancel_event: Optional[Event] = None):
+        self._cancel_event = cancel_event or Event()
         self.cfg = cfg
+        self.coverage: Dict[str, set[str]] = {}
         self._cookies = _load_cookies(getattr(cfg, "cookies_file", None))
         self._mixin_key: Optional[str] = None
         self._throttle = max(float(getattr(cfg, "request_delay_sec", 1.0)), 1.2)
@@ -195,13 +198,14 @@ class BilibiliSearchClient:
         )
 
     def run_plans(self, plans: List[SearchPlan]) -> List[VideoHit]:
+        self.coverage.clear()
         hits: List[VideoHit] = []
         seen = set()
         first = True
         for plan in plans:
             for page in range(1, max(1, plan.pages) + 1):
-                if not first:
-                    time.sleep(self._throttle)
+                if self._cancel_event.is_set() or (not first and self._cancel_event.wait(self._throttle)):
+                    return hits
                 first = False
                 try:
                     rows = self._search_page(plan, page)
@@ -209,15 +213,18 @@ class BilibiliSearchClient:
                     rows = []
                 for r in rows:
                     hit = self._to_hit(r)
+                    if hit and plan.question:
+                        self.coverage.setdefault(hit.bvid, set()).add(plan.question)
                     if hit and hit.bvid not in seen:
                         seen.add(hit.bvid)
                         hits.append(hit)
         return hits
 
     def search_topic(self, topic: str,
-                     llm_complete: Optional[Callable[[str, str], str]] = None) -> List[VideoHit]:
+                     llm_complete: Optional[Callable[[str, str], str]] = None,
+                     perspectives: Optional[Dict[str, str]] = None) -> List[VideoHit]:
         plans = build_plans(topic, self.cfg, llm_complete=llm_complete,
-                            cookie_header=self.cookie_header())
+                            cookie_header=self.cookie_header(), perspectives=perspectives)
         return self.run_plans(plans)
 
     # --- subtitle fetch (avoids the backend's heavy yt-dlp download) -------- #

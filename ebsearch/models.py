@@ -57,6 +57,8 @@ class VideoSummary:
     source: str = ""                           # "subtitle" | "asr"
     ok: bool = False
     error: Optional[str] = None
+    from_cache: bool = False
+    saved_cny: Optional[float] = None  # original estimate, only on confirmed hits
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -98,8 +100,14 @@ class TopicReport:
     # review: per-subject verdict cards.
     verdicts: List[Dict[str, Any]] = field(default_factory=list)    # [{subject,rating,pros[],cons[],bvid}]
 
+    evidence_cards: Optional[List[Dict[str, Any]]] = None
+    evidence_issues: List[str] = field(default_factory=list)
+
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if self.evidence_cards is None:
+            del data["evidence_cards"], data["evidence_issues"]
+        return data
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TopicReport":

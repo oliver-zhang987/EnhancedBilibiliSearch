@@ -141,11 +141,13 @@ def cost_summary(origin_or_force_asr: bool, model: Optional[str] = None) -> int:
     return base
 
 
-def cost_report(n_videos: int, model: Optional[str] = None) -> int:
+def cost_report(n_videos: int, model: Optional[str] = None, *, planning: bool = False) -> int:
     """Cost of a multi-video report: base + per_video * n + pro extra."""
     s = config.SETTINGS
     n = max(0, int(n_videos))
     total = s.cost_report_base + s.cost_report_per_video * n
+    if planning:
+        total += s.cost_query_plan
     if _is_pro_model(model):
         total += s.cost_synth_pro_extra
     return total

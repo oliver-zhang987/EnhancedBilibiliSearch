@@ -65,6 +65,7 @@ class Settings:
     cost_report_base: int = 10
     cost_report_per_video: int = 8
     cost_synth_pro_extra: int = 10
+    cost_query_plan: int = 0
 
     # --- OTP policy ---
     otp_ttl_seconds: int = 300
@@ -89,6 +90,7 @@ def load_settings(dotenv: str = ".env") -> Settings:
         cost_summary_asr=_env_int("COST_SUMMARY_ASR", 20),
         cost_report_base=_env_int("COST_REPORT_BASE", 10),
         cost_report_per_video=_env_int("COST_REPORT_PER_VIDEO", 8),
+        cost_query_plan=max(0, _env_int("COST_QUERY_PLAN", 0)),
         cost_synth_pro_extra=_env_int("COST_SYNTH_PRO_EXTRA", 10),
         otp_ttl_seconds=_env_int("OTP_TTL_SECONDS", 300),
         otp_resend_cooldown=_env_int("OTP_RESEND_COOLDOWN", 60),

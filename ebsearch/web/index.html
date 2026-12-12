@@ -146,6 +146,17 @@
   .icon-btn:hover { background: var(--line-2); color: var(--ink); }
   .icon-btn svg { width: 15px; height: 15px; }
 
+  #histCompare { cursor:pointer; padding:4px 9px; font-size:12px; border:none;
+    background:var(--pink-soft); color:var(--pink-strong); border-radius:8px; }
+  #compareDialog { width:min(640px, 92vw); max-width:none; margin:auto; max-height:86vh;
+    overflow:auto; overflow-wrap:anywhere; font-size:14px; line-height:1.7; }
+  #compareDialog::backdrop { background:rgba(8,8,16,.55); }
+  #compareDialog select { width:100%; min-width:0; padding:9px; color:var(--ink);
+    border:1px solid var(--line); background:var(--bg); border-radius:8px; }
+  #compareResult h3 { font-size:15px; margin:18px 0 5px; }
+  #compareResult a { color:var(--accent2); }
+  #compareResult article { padding:10px 12px; margin:8px 0; border-radius:8px; background:var(--bg); }
+  #compareResult article div + div { margin-top:6px; }
   .hist-list { flex: 1; overflow-y: auto; padding: 0 10px 12px; }
   .hist-list::-webkit-scrollbar { width: 8px; }
   .hist-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
@@ -537,6 +548,9 @@
   }
   .cov-link:hover { border-color: var(--pink); color: var(--pink-d); text-decoration: none; }
 
+  .evidence-card { margin: 8px 0 14px; padding: 10px 12px; font-size: 13px;
+    background: var(--bg); border-radius: 10px; overflow-wrap: anywhere; }
+  .evidence-card > div { margin-top: 6px; }
   /* consensus / disagreement two-up */
   .cd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .cd-col { border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px; }
@@ -831,6 +845,7 @@
 
     <div class="hist-head">
       <span>历史记录</span>
+      <button id="histCompare" hidden>对比报告</button>
       <button class="icon-btn" id="histRefresh" title="刷新">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
       </button>
@@ -914,6 +929,8 @@
             <label class="chip"><input id="queryExpand" type="checkbox" /><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>LLM 查询扩展</label>
             <label class="chip"><input id="querySuggest" type="checkbox" /><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>B站搜索建议</label>
             <label class="chip"><input id="rerank" type="checkbox" /><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>LLM 候选重排</label>
+            <label class="chip"><input id="evidenceCards" type="checkbox" /><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>结论证据卡</label>
+            <label class="chip"><input id="preferRecent" type="checkbox" /><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>优先近期（30 天内）</label>
           </div>
 
           <div class="apikey hidden" id="apikeyBox">
@@ -934,7 +951,7 @@
         <div class="report-head">
           <button class="back-btn" id="progBack">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-            返回
+            取消并返回
           </button>
         </div>
         <h2 class="report-title" id="progTopic" style="font-size:21px;margin-top:8px;"></h2>
@@ -983,6 +1000,7 @@
           <div class="report-tools">
             <button class="tool-btn" id="dlPdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>导出 PDF</button>
             <button class="tool-btn" id="dlMd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>下载 Markdown</button>
+            <button class="tool-btn" id="dlObsidian" title="下载带属性和来源 BV 号的 Markdown 笔记"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H5v20h14V7zM14 2v5h5M9 12h6M9 16h6"/></svg>导出 Obsidian</button>
           </div>
         </div>
 
@@ -1045,6 +1063,17 @@
   .privacy-body{font-size:13px;line-height:1.75;color:var(--ink-2);max-height:60vh;overflow:auto}
   .privacy-body h3{font-size:14px;margin:14px 0 4px;color:var(--ink)}
 </style>
+
+<dialog id="compareDialog" class="modal-card" aria-labelledby="compareTitle">
+  <button class="modal-x" id="compareClose" type="button" aria-label="关闭对比">&times;</button>
+  <h2 id="compareTitle">同主题报告对比</h2>
+  <p class="modal-sub">选择两份已完成的历史报告。仅对比保存的内容，不扣积分。</p>
+  <div class="auth-field"><label for="compareBefore">上次报告</label><select id="compareBefore"></select></div>
+  <div class="auth-field"><label for="compareAfter">本次报告</label><select id="compareAfter"></select></div>
+  <button class="auth-submit" id="compareRun" disabled>对比所选报告</button>
+  <div id="compareResult" aria-live="polite"></div>
+  <p class="auth-foot">引用按报告来源中的 BV 号对齐。未再引用不代表视频被删除或观点被推翻。仅列出引用相同且能明确匹配的共识与分歧。</p>
+</dialog>
 
 <div class="modal-overlay" id="authModal" hidden>
   <div class="modal-card">
@@ -1131,6 +1160,11 @@
     return h;
   }
   function setAuth(token, user) {
+    if (token !== authToken) {
+      $("compareDialog").close();
+      $("histCompare").hidden = true;
+      historyRecords = [];
+    }
     authToken = token || ""; authUser = user || null;
     if (authToken) { localStorage.setItem("ebs_token", authToken); }
     else { localStorage.removeItem("ebs_token"); }
@@ -1298,12 +1332,12 @@
       setTimeout(function () { $("topic").focus(); }, 50);
     }
   }
-  $("newReport").addEventListener("click", function () { stop(); clearActiveHist(); show("inputView"); $("topic").focus(); });
-  $("progBack").addEventListener("click", function () { stop(); show("inputView"); $("go").disabled = false; });
+  $("newReport").addEventListener("click", function () { abandon(); clearActiveHist(); show("inputView"); $("topic").focus(); });
+  $("progBack").addEventListener("click", function () { abandon(); show("inputView"); });
   $("reportBack").addEventListener("click", function () { show("inputView"); });
 
   // ===================== submit + poll =====================
-  var polling = null, currentMd = "", currentTopic = "", currentReport = null;
+  var activeRun = null, polling = null, currentMd = "", currentFrontmatter = "", currentTopic = "", currentReport = null;
 
   function start() {
     var topic = $("topic").value.trim();
@@ -1317,6 +1351,8 @@
     var mv = $("maxVideos").value, dur = $("duration").value;
     if (mv) body.max_videos = parseInt(mv, 10);
     if (dur !== "") body.duration_filter = parseInt(dur, 10);
+    if ($("preferRecent").checked) body.prefer_recent = true;
+    if ($("evidenceCards").checked) body.evidence_cards = true;
     if ($("allowAsr").checked) body.allow_asr = true;
     if ($("queryExpand").checked) body.query_expand = true;
     if ($("querySuggest").checked) body.query_suggest = true;
@@ -1327,9 +1363,10 @@
     resetProgress(topic);
     show("progressView");
 
-    fetch("/api/research", { method: "POST", headers: headers(), body: JSON.stringify(body) })
+    var run = activeRun = { id: null, headers: headers(), failures: 0 };
+    fetch("/api/research", { method: "POST", headers: run.headers, body: JSON.stringify(body) })
       .then(function (r) {
-        if (r.status === 401) {
+        if (r.status === 401 && activeRun === run) {
           setAuth("", null); show("inputView"); openAuth();
           throw new Error("登录已过期，请重新登录");
         }
@@ -1338,26 +1375,37 @@
       })
       .then(function (data) {
         if (!data.job_id) throw new Error("服务未返回 job_id");
-        stop();
-        poll(data.job_id);
-        polling = setInterval(function () { poll(data.job_id); }, POLL_MS);
+        run.id = data.job_id;
+        // The user may have left while POST was in flight.
+        if (activeRun !== run) { cancelRun(run); return; }
+        poll(run);
       })
       .catch(function (err) {
-        $("go").disabled = false;
+        if (activeRun !== run) return;
+        stop();
         toast(err.message || String(err), true);
         setStepperError();
         $("statusText").textContent = err.message || String(err);
       });
   }
 
-  function poll(jobId) {
-    fetch("/api/research/" + jobId, { headers: headers() })
+  function poll(run) {
+    fetch("/api/research/" + run.id, { headers: run.headers })
       .then(function (r) {
-        if (r.status === 401) { stop(); setAuth("", null); openAuth(); throw new Error("登录已过期，请重新登录"); }
+        if (activeRun !== run) return;
+        if (r.status === 401) {
+          stop();
+          setAuth("", null);
+          show("inputView");
+          openAuth();
+          toast("登录已过期，请重新登录", true);
+          return;
+        }
         if (!r.ok) throw new Error("查询失败 (HTTP " + r.status + ")");
         return r.json();
       })
       .then(function (data) {
+        if (activeRun !== run) return;
         renderLog(data.progress);
         renderFeed(data.progress, data.status);
         updateStepper(data.progress, data.status);
@@ -1368,17 +1416,23 @@
           setAllDone();
           currentReport = data.report || null;
           currentMd = data.markdown || "";
+          currentFrontmatter = data.obsidian_frontmatter || "";
           var counts = {
             n_candidates: data.n_candidates, n_selected: data.n_selected, n_summarized: data.n_summarized
           };
           loadHistory();
           // brief beat: let the stepper finish its "all done" pop before switching
           setTimeout(function () {
-            if ($("progressView").classList.contains("hidden")) return; // user navigated away
+            if (activeRun || $("progressView").classList.contains("hidden")) return; // user navigated away
             renderReport(currentReport, currentMd, counts);
             show("reportView");
             toast("报告已生成 ✓");
           }, 750);
+        } else if (data.status === "cancelled") {
+          stop();
+          loadHistory();
+          show("inputView");
+          toast("已取消，已完成的摘要可在历史记录查看");
         } else if (data.status === "error") {
           stop();
           setStepperError();
@@ -1386,16 +1440,36 @@
           $("statusText").textContent = "出错：" + (data.error || "未知错误");
           toast(data.error || "生成失败", true);
         }
+        run.failures = 0;
       })
       .catch(function (err) {
-        stop();
+        if (activeRun !== run) return;
+        if (++run.failures <= 2) {
+          $("statusText").textContent = "查询中断，正在重试（" + run.failures + "/2）…";
+          return;
+        }
+        abandon();
         setStepperError();
-        $("go").disabled = false;
         $("statusText").textContent = err.message || String(err);
+      })
+      .then(function () {
+        // Never overlap polls: a delayed response must not consume another retry.
+        if (activeRun === run) polling = setTimeout(function () { poll(run); }, POLL_MS);
       });
   }
+  function cancelRun(run) {
+    fetch("/api/research/" + run.id, { method: "DELETE", headers: run.headers, keepalive: true })
+      .then(function (r) { if (!r.ok) throw new Error(); })
+      .catch(function () { toast("取消请求未送达，任务可能仍在运行", true); });
+  }
+  function abandon() {
+    if (activeRun && activeRun.id) cancelRun(activeRun);
+    stop();
+  }
+  window.addEventListener("pagehide", abandon);
   function stop() {
-    if (polling) { clearInterval(polling); polling = null; }
+    activeRun = null;
+    if (polling) { clearTimeout(polling); polling = null; }
     $("go").disabled = false;
   }
 
@@ -1628,6 +1702,25 @@
       + '<code>' + mm + ":" + ss + "</code>" + (label ? '<span>' + esc(label) + "</span>" : "") + "</a>";
   }
 
+  function evidenceCard(rep, section, index) {
+    var card = (rep.evidence_cards || []).find(function (c) { return c.section === section && c.index === index; });
+    if (!card) return "";
+    var roles = { support: "支持", oppose: "反对", background: "仅背景" };
+    var known = esc(card.up_count) + " 位 UP 主";
+    if (card.unknown_count) known = "已识别 " + known + "，另有 " + esc(card.unknown_count) + " 个视频作者未知";
+    var sources = { subtitle: "字幕", asr: "语音转写", vision: "画面记录（可能由模型生成）" };
+    return '<div class="evidence-card">本报告中 ' + esc(card.support_count) + " 个视频（" + known + "）支持 · 角色由模型判断"
+      + card.items.map(function (item) {
+        if (!/^BV[A-Za-z0-9_]+$/.test(item.bvid)) return "";
+        var rows = item.hits || [{ start: item.start_sec, text: item.excerpt }];
+        return rows.map(function (hit) {
+          var source = sources[hit.source] || "摘要摘录";
+          return "<div><b>" + esc(roles[item.role]) + "</b> " + tsLink(item.bvid, hit.start, "视频 " + item.n)
+            + " " + esc(source) + " " + esc(hit.text) + "</div>";
+        }).join("");
+      }).join("") + "</div>";
+  }
+
   // collapsible section builder; pushes a TOC entry
   var tocEntries = [];
   function section(id, title, icoKey, color, count, bodyHTML) {
@@ -1723,8 +1816,13 @@
     }
     // consensus vs disagreement (two-up)
     if ((rep.consensus || []).length || (rep.disagreements || []).length) {
-      var cons = (rep.consensus || []).map(function (c) { return "<li>" + cite(mdInline(c)) + "</li>"; }).join("");
-      var dis = (rep.disagreements || []).map(function (d) { return "<li>" + cite(mdInline(d)) + "</li>"; }).join("");
+      function claims(key) {
+        return (rep[key] || []).map(function (claim, i) {
+          var text = rep.evidence_cards ? esc(claim) : mdInline(claim);
+          return "<li>" + cite(text) + evidenceCard(rep, key, i + 1) + "</li>";
+        }).join("");
+      }
+      var cons = claims("consensus"), dis = claims("disagreements");
       var body = '<div class="cd-grid">';
       if (cons) body += '<div class="cd-col consensus"><h3>共识</h3><ul>' + cons + "</ul></div>";
       if (dis) body += '<div class="cd-col disagree"><h3>分歧与异见</h3><ul>' + dis + "</ul></div>";
@@ -1790,6 +1888,7 @@
           + '<span class="src-n">' + (i + 1) + "</span>"
           + '<span class="src-body"><span class="src-title">' + esc(s.title || bvid) + "</span>"
           + (metaBits.length ? '<span class="src-meta">' + metaBits.join('<span class="dot">·</span>') + "</span>" : "")
+          + (s.selection_reason ? '<span class="src-meta">入选原因：' + esc(s.selection_reason) + '</span>' : "")
           + '<span class="src-go">在B站观看 <span class="arr">→</span></span>'
           + "</span></a>";
       }).join("");
@@ -1801,6 +1900,16 @@
       var bits = [];
       if (c.model) bits.push("model=" + esc(c.model));
       if (c.calls != null) bits.push("calls=" + c.calls);
+      if (c.planning) {
+        bits.push("规划 " + ["model", "calls", "input_tokens", "output_tokens"]
+          .filter(k => c.planning[k] != null).map(k => k + "=" + esc(String(c.planning[k]))).join(" "));
+      }
+      if (c.summaries_reused) {
+        var reuse = "摘要复用 " + Number(c.summaries_reused) + " 条";
+        if (c.saved_cny != null) reuse += "，节省约 ¥" + Number(c.saved_cny);
+        bits.push(reuse);
+      }
+      if (c.cancelled) bits.push("已取消，仅保留完成的摘要");
       if (c.error) bits.push("error=" + esc(c.error));
       html += '<div class="cost-foot">合成成本：' + bits.join(" · ") + "</div>";
     }
@@ -1989,14 +2098,15 @@
 
   // ===================== downloads =====================
   function safeName(s) { return (s || "report").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60); }
-  function downloadMd() {
+  function downloadMd(obsidian) {
     if (!currentMd) { toast("没有可下载的内容", true); return; }
-    var blob = new Blob([currentMd], { type: "text/markdown;charset=utf-8" });
+    if (obsidian && !currentFrontmatter) { toast("缺少笔记属性，请重新加载报告", true); return; }
+    var blob = new Blob([obsidian ? currentFrontmatter : "", currentMd], { type: "text/markdown;charset=utf-8" });
     var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = safeName(currentTopic) + ".md";
+    a.href = URL.createObjectURL(blob); a.download = safeName(currentTopic) + (obsidian ? ".obsidian.md" : ".md");
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    toast("已下载 Markdown");
+    toast(obsidian ? "已下载 Obsidian 笔记" : "已下载 Markdown");
   }
   function downloadPdf() {
     // print the markdown (rendered cleanly) so the export matches the on-disk report
@@ -2022,6 +2132,91 @@
   }
 
   // ===================== history sidebar =====================
+  function comparisonHTML(diff) {
+    function link(ref, label) {
+      return '<a target="_blank" rel="noopener" href="' + vurl(ref.bvid)
+        + '" title="' + esc(ref.title) + '">' + esc(label) + '</a>';
+    }
+    function list(items) {
+      return items.map(function (ref) {
+        return "<div>" + link(ref, "[" + ref.n + "] " + ref.title + " · " + ref.bvid) + "</div>";
+      }).join("") || "无";
+    }
+    function claim(row) {
+      return esc(row.text).replace(/\[([0-9]+)\]/g, function (mark, n) {
+        var ref = row.references.find(function (r) { return r.n === Number(n); });
+        return ref ? link(ref, mark) : mark;
+      });
+    }
+    var changes = diff.changes.map(function (pair) {
+      return "<article><b>" + (pair.section === "consensus" ? "共识" : "分歧与异见") + "</b>"
+        + "<div>上次 · " + claim(pair.before) + "</div><div>本次 · " + claim(pair.after) + "</div></article>";
+    }).join("");
+    return "<h3>本次新增引用</h3>" + list(diff.added)
+      + "<h3>本次未再引用</h3>" + list(diff.no_longer_cited)
+      + "<h3>结论变化</h3>" + (changes || "无可明确匹配的变化");
+  }
+
+  var historyRecords = [], compareRequest = 0;
+  function fillReports(select, records) {
+    select.replaceChildren(new Option("请选择报告", ""));
+    records.forEach(function (r) {
+      var when = (r.created_at || "").replace("T", " ").replace("Z", " UTC");
+      select.add(new Option(r.topic + " · " + when + " · " + r.id.slice(0, 6), r.id));
+    });
+  }
+  function resetComparison() {
+    compareRequest++;
+    $("compareResult").textContent = "";
+    $("compareRun").disabled = !$("compareBefore").value || !$("compareAfter").value;
+  }
+  $("histCompare").addEventListener("click", function () {
+    fillReports($("compareBefore"), historyRecords);
+    fillReports($("compareAfter"), []);
+    $("compareAfter").disabled = true;
+    resetComparison();
+    $("compareDialog").showModal();
+  });
+  $("compareBefore").addEventListener("change", function () {
+    var base = historyRecords.find(function (r) { return r.id === $("compareBefore").value; });
+    function topic(r) {
+      // Match Python str.split(), including its four extra control separators.
+      return r.topic.replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ").replace(/^ | $/g, "").toLowerCase();
+    }
+    var choices = base ? historyRecords.filter(function (r) {
+      return r.id !== base.id && topic(r) === topic(base);
+    }) : [];
+    fillReports($("compareAfter"), choices);
+    $("compareAfter").disabled = !choices.length;
+    resetComparison();
+    if (base && !choices.length) $("compareResult").textContent = "暂无另一份同主题报告。";
+  });
+  $("compareAfter").addEventListener("change", resetComparison);
+  $("compareClose").addEventListener("click", function () { $("compareDialog").close(); });
+  $("compareDialog").addEventListener("close", resetComparison);
+  $("compareRun").addEventListener("click", async function () {
+    var request = ++compareRequest, token = authToken;
+    var result = $("compareResult");
+    $("compareRun").disabled = true;
+    result.textContent = "正在对比…";
+    try {
+      var path = "/api/history/" + encodeURIComponent($("compareBefore").value)
+        + "/compare/" + encodeURIComponent($("compareAfter").value);
+      var response = await fetch(path, { headers: headers() });
+      var diff = await response.json();
+      if (request !== compareRequest || token !== authToken) return;
+      if (!response.ok) {
+        result.textContent = response.status === 400 ? diff.detail : "无法读取所选报告，请刷新历史记录。";
+        return;
+      }
+      result.innerHTML = comparisonHTML(diff);
+    } catch (err) {
+      if (request === compareRequest && token === authToken) result.textContent = "对比失败，请重试。";
+    } finally {
+      if (request === compareRequest) $("compareRun").disabled = false;
+    }
+  });
+
   var activeHistId = null;
   function clearActiveHist() {
     activeHistId = null;
@@ -2032,12 +2227,15 @@
       $("historyList").innerHTML = '<div class="hist-empty">输入访问码进入后，<br>你的报告会保存在这里。</div>';
       return;
     }
+    var token = authToken;
     fetch("/api/history", { headers: headers() })
       .then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(renderHistory)
+      .then(function (list) { if (token === authToken) renderHistory(list); })
       .catch(function () {});
   }
   function renderHistory(list) {
+    historyRecords = list || [];
+    $("histCompare").hidden = !historyRecords.length;
     var box = $("historyList");
     box.innerHTML = "";
     if (!list || !list.length) {
@@ -2067,7 +2265,7 @@
     });
   }
   function openHistory(id) {
-    stop();
+    abandon();
     fetch("/api/history/" + id, { headers: headers() })
       .then(function (r) { if (!r.ok) throw new Error("加载失败 (HTTP " + r.status + ")"); return r.json(); })
       .then(function (rec) {
@@ -2078,6 +2276,7 @@
         currentTopic = rec.topic || "";
         currentReport = rec.report || null;
         currentMd = rec.markdown || "";
+        currentFrontmatter = rec.obsidian_frontmatter || "";
         renderReport(currentReport, currentMd, {
           n_candidates: rec.n_candidates, n_selected: rec.n_selected, n_summarized: rec.n_summarized
         });
@@ -2105,7 +2304,8 @@
 
   $("go").addEventListener("click", start);
   $("dlPdf").addEventListener("click", downloadPdf);
-  $("dlMd").addEventListener("click", downloadMd);
+  $("dlMd").addEventListener("click", function () { downloadMd(false); });
+  $("dlObsidian").addEventListener("click", function () { downloadMd(true); });
   $("histRefresh").addEventListener("click", function () { loadHistory(); toast("已刷新历史"); });
   $("topic").addEventListener("keydown", function (e) { if (e.key === "Enter") start(); });
 
@@ -2120,7 +2320,7 @@
 
   // Esc dismisses, in order: account popover -> privacy -> auth modal -> mobile drawer
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || $("compareDialog").open) return;
     var pop = document.getElementById("acctPop");
     if (pop) { pop.remove(); return; }
     if (!$("privacyModal").hidden) { $("privacyModal").hidden = true; return; }

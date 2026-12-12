@@ -33,11 +33,14 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import CancelledError
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from ..classify.query import REPORT_TYPES
 from ..models import TopicReport
+from . import cards, excerpts
+from .compress import compress_evidence
 
 try:  # keep importable in isolation / tests
     from ..config import Config
@@ -81,12 +84,15 @@ def _normalize_summaries(summaries: Any) -> List[Dict[str, Any]]:
     return [it for it in items if it.get("bvid") and isinstance(it.get("summary"), dict)]
 
 
-def build_evidence(topic: str, summaries: Any) -> Dict[str, Any]:
+def build_evidence(topic: str, summaries: Any, *, all_fragments: bool = False,
+                   evidence_cards: bool = False, vs_evidence: bool = False) -> Dict[str, Any]:
     """Build the attributable evidence pack handed to the model.
 
     Each video gets a 1-based ``n`` used as its citation number ([n]); the report's
     ``sources`` are emitted in the same order so [n] maps to sources[n-1].
     """
+    # Rank across the whole summary before applying compression limits.
+    chapter_cap, point_cap, key_cap = (None, None, None) if all_fragments else (12, 4, 10)
     pack: Dict[str, Any] = {"topic": topic, "videos": []}
     for i, it in enumerate(_normalize_summaries(summaries)):
         bvid = it["bvid"]
@@ -94,12 +100,13 @@ def build_evidence(topic: str, summaries: Any) -> Dict[str, Any]:
         media = s.get("media") or {}
         duration = media.get("duration") or 0
         chapters = []
-        for ch in (s.get("chapters") or [])[:12]:
+        for ch in (s.get("chapters") or [])[:chapter_cap]:
             chapters.append({
+                **({"untimed": True} if evidence_cards and ch.get("start") is None else {}),
                 "title": ch.get("title", ""),
                 "t": _mmss(ch.get("start", 0)),
                 "start_sec": int(ch.get("start", 0) or 0),
-                "points": (ch.get("bullets") or [])[:4],
+                "points": (ch.get("bullets") or [])[:point_cap],
             })
         pack["videos"].append({
             "n": i + 1,  # citation number for [n]
@@ -109,10 +116,12 @@ def build_evidence(topic: str, summaries: Any) -> Dict[str, Any]:
             "duration_min": round((duration or 0) / 60, 1),
             "url": media.get("url") or it.get("url") or _video_url(bvid),
             "tldr": s.get("tldr", ""),
-            "key_points": (s.get("key_points") or [])[:10],
+            "key_points": (s.get("key_points") or [])[:key_cap],
             "keywords": (s.get("keywords") or [])[:10],
             "chapters": chapters,
         })
+        if vs_evidence:
+            excerpts.attach(pack["videos"][-1], s)
     return pack
 
 
@@ -206,7 +215,7 @@ _TYPE_TAIL: Dict[str, str] = {
 
 
 def build_synth_prompt(
-    topic: str, evidence: Dict[str, Any], report_type: str = "general"
+    topic: str, evidence: Dict[str, Any], report_type: str = "general", *, evidence_cards: bool = False
 ) -> Dict[str, str]:
     """Return ``{"system": ..., "user": ...}`` for the structured-JSON design.
 
@@ -217,9 +226,18 @@ def build_synth_prompt(
     """
     ev_str = json.dumps(evidence, ensure_ascii=False)
     focus = _TYPE_FOCUS.get(report_type, "")
+    if evidence.get("shared"):
+        focus += "shared 是合并的重复观点，sources 中每项为 [n] 或 [n,start_sec]，使用该观点时列全来源编号。\n"
+    if excerpts.present(evidence):
+        focus += excerpts.GUIDANCE
+        if evidence_cards:
+            focus += "key_point_ids 与 key_points 对应。优先选有匹配摘录的 ID，跳过空 ID。\n"
     extra_block = _TYPE_BLOCK.get(report_type)
     extra_tail = _TYPE_TAIL.get(report_type, "")
     fields_block = _BASE_JSON_FIELDS + ((",\n" + extra_block) if extra_block else "")
+    if evidence_cards:
+        fields_block += cards.FIELDS
+        extra_tail += cards.INSTRUCTIONS
     user = (
         f"主题：《{topic}》\n\n"
         + focus +
@@ -268,11 +286,12 @@ def _default_llm_call(cfg: "Config") -> Callable[[str, str], str]:
     endpoint. Imports the SDK lazily so the module loads without it installed."""
     from openai import OpenAI  # lazy
 
-    client = OpenAI(
-        api_key=getattr(cfg, "llm_api_key", None),
-        base_url=getattr(cfg, "llm_base_url", None) or "https://api.deepseek.com",
-    )
+    from ..llm import provider_extra_body
+
+    base_url = getattr(cfg, "llm_base_url", None) or "https://api.deepseek.com"
+    client = OpenAI(api_key=getattr(cfg, "llm_api_key", None), base_url=base_url)
     model = getattr(cfg, "synth_model", "deepseek-v4-pro")
+    extra = provider_extra_body(base_url)  # DashScope: enable_thinking=false
 
     def _call(system: str, user: str) -> str:
         resp = client.chat.completions.create(
@@ -282,6 +301,7 @@ def _default_llm_call(cfg: "Config") -> Callable[[str, str], str]:
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
+            **({"extra_body": dict(extra)} if extra else {}),
         )
         return resp.choices[0].message.content or ""
 
@@ -377,6 +397,12 @@ def _coerce_report(
 # --------------------------------------------------------------------------- #
 # Public entry point.
 # --------------------------------------------------------------------------- #
+def cancelled_report(topic: str, summaries: Any, report_type: str = "general") -> TopicReport:
+    """Render completed evidence without building a synthesis prompt or client."""
+    return _coerce_report(topic, {}, build_evidence(topic, summaries), "",
+                          {"calls": 0, "cancelled": True}, report_type)
+
+
 def synthesize(
     topic: str,
     summaries: Any,
@@ -384,6 +410,7 @@ def synthesize(
     *,
     llm_call: Optional[Callable[[str, str], str]] = None,
     report_type: str = "general",
+    questions: Optional[List[str]] = None,
 ) -> TopicReport:
     """Synthesize one ``TopicReport`` from per-video summaries.
 
@@ -404,7 +431,10 @@ def synthesize(
     """
     if report_type not in REPORT_TYPES:
         report_type = "general"
-    pack = build_evidence(topic, summaries)
+    compact = getattr(cfg, "compress_evidence", False)
+    enabled = getattr(cfg, "evidence_cards", False)
+    pack = build_evidence(topic, summaries, all_fragments=compact, evidence_cards=enabled,
+                          vs_evidence=getattr(cfg, "vs_evidence", False))
     cost: Dict[str, Any] = {"model": getattr(cfg, "synth_model", ""), "calls": 0}
 
     if not pack["videos"]:
@@ -416,7 +446,18 @@ def synthesize(
             cost=cost,
         )
 
-    prompt = build_synth_prompt(topic, pack, report_type)
+    evidence = pack
+    if compact:
+        evidence = compress_evidence(pack, questions or ())
+        # Keep fallback timestamps within the selected slice. When every selected
+        # point moved to shared, retain the original highlights for the skeleton.
+        for original, sent in zip(pack["videos"], evidence["videos"]):
+            starts = {ch["start_sec"] for ch in sent["chapters"]}
+            original["chapters"] = [ch for ch in original["chapters"] if ch["start_sec"] in starts]
+            original["key_points"] = sent["key_points"] or original["key_points"]
+    if enabled:
+        evidence, fragments = cards.index_fragments(evidence)
+    prompt = build_synth_prompt(topic, evidence, report_type, evidence_cards=enabled)
     call = llm_call or None
     raw = ""
     try:
@@ -424,6 +465,17 @@ def synthesize(
             call = _default_llm_call(cfg)
         raw = call(prompt["system"], prompt["user"]) or ""
         cost["calls"] = 1
+        # llm.synth_caller reports which model answered (it may have fallen back).
+        used = getattr(call, "usage", None)
+        used = used if isinstance(used, dict) else {}
+        if used.get("model"):
+            cost["model"] = used["model"]
+        for k in ("input_tokens", "output_tokens"):
+            if used.get(k):
+                cost[k] = used[k]
+    except CancelledError:
+        cost["cancelled"] = True
+        return _coerce_report(topic, {}, pack, "", cost, report_type)
     except Exception as e:  # transport / SDK / network failure -> deterministic skeleton
         cost["error"] = f"{type(e).__name__}: {e}"
         return _coerce_report(topic, {}, pack, "", cost, report_type)
@@ -433,4 +485,17 @@ def synthesize(
         data = {}
     cost["chars_in"] = len(prompt["user"]) + len(prompt["system"])
     cost["chars_out"] = len(raw)
-    return _coerce_report(topic, data, pack, raw, cost, report_type)
+    # Do not echo internal card fields as fallback prose.
+    fallback = "" if enabled and data else raw
+    report = _coerce_report(topic, data, pack, fallback, cost, report_type)
+    if enabled:
+        records = summaries.items() if isinstance(summaries, dict) else (
+            (row.get("bvid"), row) for row in summaries if isinstance(row, dict))
+        mids = {rec.get("bvid") or bv: rec.get("mid") for bv, rec in records if isinstance(rec, dict)}
+        for source in report.sources:
+            mid = mids.get(source["bvid"])
+            if type(mid) is int and mid > 0:
+                source["mid"] = mid
+        report.evidence_cards, report.evidence_issues = cards.resolve_cards(
+            report, data.get("evidence_cards", []), fragments)
+    return report

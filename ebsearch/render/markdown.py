@@ -10,10 +10,13 @@ claim stays attributable in the rendered output.
 """
 from __future__ import annotations
 
+import html
 import re
 from typing import Any, Dict, List
 
 from ..models import TopicReport
+from ..synthesize.cards import ROLES
+from ..synthesize.excerpts import SOURCES
 
 
 # Human-readable labels for the report type, shown in the report meta line.
@@ -199,6 +202,35 @@ def _render_verdicts(report: TopicReport, src: Dict[str, Dict[str, Any]],
     return out
 
 
+def _literal(text):
+    """Escape inline Markdown (including Obsidian links) and raw HTML."""
+    return re.sub(r"([\\`*_{}\[\]()|!~$])", r"\\\1", html.escape(text.replace("\n", " ").replace("\r", " ")))
+
+
+def _card_lines(card):
+    known = f"{int(card['up_count'])} 位 UP 主"
+    if card["unknown_count"]:
+        known = f"已识别 {known}，另有 {int(card['unknown_count'])} 个视频作者未知"
+    grounded = any(item.get("hits") for item in card["items"])
+    note = "角色由模型判断，检索摘录需核实" if grounded else "摘要摘录"
+    lines = [f"  - 本报告中 {int(card['support_count'])} 个视频（{known}）支持 · {note}"]
+    for item in card["items"]:
+        if not re.fullmatch(r"BV[A-Za-z0-9_]+", item["bvid"]):
+            continue
+        label = f"视频 {int(item['n'])}"
+        role = ROLES[item["role"]]
+        if item.get("hits"):
+            for hit in item["hits"]:
+                link = _ts_link(item["bvid"], hit["start"], label)
+                source = SOURCES[hit["source"]]
+                lines.append(f"  - **{role}** {link} {source} {_literal(hit['text'])}")
+        else:
+            link = _ts_link(item["bvid"], item["start_sec"], label)
+            prefix = "摘要摘录 " if grounded else ""
+            lines.append(f"  - **{role}** {link} {prefix}{_literal(item['excerpt'])}")
+    return lines
+
+
 def render_markdown(report: TopicReport, *, include_matrix: bool = True) -> str:
     src = _src_index(report)
     sources = report.sources or []
@@ -246,13 +278,19 @@ def render_markdown(report: TopicReport, *, include_matrix: bool = True) -> str:
         out.append("")
 
     # ---- Consensus vs disagreements ----
-    if report.consensus:
-        out += ["## 共识", ""]
-        out += [f"- {_cite(c, sources)}" for c in report.consensus]
-        out.append("")
-    if report.disagreements:
-        out += ["## 分歧与异见", ""]
-        out += [f"- {_cite(d, sources)}" for d in report.disagreements]
+    cards = {(c["section"], c["index"]): c for c in report.evidence_cards or []}
+    for section, heading in (("consensus", "共识"), ("disagreements", "分歧与异见")):
+        claims = getattr(report, section)
+        if not claims:
+            continue
+        out += [f"## {heading}", ""]
+        for i, claim in enumerate(claims, 1):
+            if report.evidence_cards is not None:
+                claim = "".join(part if i % 2 else _literal(part)
+                                for i, part in enumerate(re.split(r"(\[\d+\])", claim)))
+            out.append(f"- {_cite(claim, sources)}")
+            if (section, i) in cards:
+                out += _card_lines(cards[section, i])
         out.append("")
 
     # ---- Coverage matrix ----
@@ -310,12 +348,29 @@ def render_markdown(report: TopicReport, *, include_matrix: bool = True) -> str:
                 f"- 〔{bvid}〕[{s.get('title', '')}]({s.get('url') or _video_url(bvid)})"
                 f" — {s.get('author', '')}"
             )
+            if s.get("selection_reason"):
+                out.append("  - 入选原因：" + _literal(s["selection_reason"]))
         out.append("")
 
     # ---- Cost footer ----
     if report.cost:
         c = report.cost
-        bits = [f"model={c.get('model', '')}", f"calls={c.get('calls', 0)}"]
+        bits = [f"model={c['model']}"] if c.get("model") else []
+        bits.append(f"calls={c.get('calls', 0)}")
+        for key in ("input_tokens", "output_tokens"):
+            if c.get(key) is not None:
+                bits.append(f"{key}={c[key]}")
+        if c.get("planning"):
+            plan = c["planning"]
+            bits.append("规划 " + " ".join(f"{k}={plan[k]}" for k in
+                        ("model", "calls", "input_tokens", "output_tokens") if k in plan))
+        if c.get("summaries_reused"):
+            reuse = f"摘要复用 {c['summaries_reused']} 条"
+            if c.get("saved_cny") is not None:
+                reuse += f"，节省约 ¥{c['saved_cny']:.6f}".rstrip("0").rstrip(".")
+            bits.append(reuse)
+        if c.get("cancelled"):
+            bits.append("已取消，仅保留完成的摘要")
         if c.get("error"):
             bits.append(f"error={c['error']}")
         out += ["---", f"<sub>合成成本：{' · '.join(bits)}</sub>"]

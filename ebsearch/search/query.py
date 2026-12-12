@@ -38,7 +38,8 @@ class SearchPlan:
     order: str = "totalrank"
     duration: int = 0
     pages: int = 2
-    origin: str = "raw"   # provenance: raw|suggest|expand|click
+    origin: str = "raw"   # provenance: raw|suggest|expand|click|plan
+    question: str = ""
 
 
 def normalize_topic(topic: str) -> str:
@@ -102,8 +103,36 @@ def expand_queries(topic: str, llm_complete: LLMComplete, n: int = 3) -> List[st
     return _dedup_keep_order([v for v in variants if isinstance(v, str)])[:n]
 
 
+def plan_questions(topic: str, complete: LLMComplete) -> dict[str, str]:
+    """Map distinct search phrases to 3–5 complementary questions, or fail closed."""
+    try:
+        raw = complete("你是研究规划员。只输出 JSON 数组。",
+                       f"围绕主题《{topic}》提出 3–5 个互补子问题，分别给出包含主题关键词的简短B站检索词。"
+                       '格式 [{"question":"子问题","keyword":"检索词"}]。')
+        rows = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
+    except Exception:
+        return {}
+    plan = {}
+    seen = {normalize_topic(topic).casefold()}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        q, k = row.get("question"), row.get("keyword")
+        if not isinstance(q, str) or not isinstance(k, str):
+            continue
+        q, k = normalize_topic(q), normalize_topic(k)
+        if (0 < len(q) <= 120 and 0 < len(k) <= 64 and
+                q.isprintable() and k.isprintable() and
+                q.casefold() not in seen and k.casefold() not in seen):
+            plan[k] = q
+            seen.update((q.casefold(), k.casefold()))
+        if len(plan) == 5:
+            break
+    return plan if len(plan) >= 3 else {}
+
+
 def build_plans(topic: str, cfg, llm_complete: Optional[LLMComplete] = None,
-                cookie_header: str = "") -> List[SearchPlan]:
+                cookie_header: str = "", perspectives: Optional[dict[str, str]] = None) -> List[SearchPlan]:
     """Ordered, deduplicated SearchPlans for *topic*. First plan is always the raw
     topic at the configured order/duration, so behavior degrades to a plain search."""
     base = normalize_topic(topic)
@@ -111,20 +140,23 @@ def build_plans(topic: str, cfg, llm_complete: Optional[LLMComplete] = None,
     seen = set()
     dur = getattr(cfg, "duration_filter", 0)
 
-    def add(kw: str, origin: str, order: str, pages: int) -> None:
+    def add(kw: str, origin: str, order: str, pages: int, question: str = "") -> None:
         kw = normalize_topic(kw)
         key = (kw.lower(), order, dur)
         if not kw or key in seen:
             return
         seen.add(key)
         plans.append(SearchPlan(keyword=kw, order=order, duration=dur,
-                                pages=pages, origin=origin))
+                                pages=pages, origin=origin, question=question))
 
     add(base, "raw", getattr(cfg, "search_order", "totalrank"),
         getattr(cfg, "candidate_pages", 2))
 
     if getattr(cfg, "query_multi_order", False):
         add(base, "click", "click", getattr(cfg, "candidate_pages", 2))
+
+    for keyword, question in (perspectives or {}).items():
+        add(keyword, "plan", getattr(cfg, "search_order", "totalrank"), 1, question)
 
     suggestions: List[str] = []
     if getattr(cfg, "query_suggest", False):
