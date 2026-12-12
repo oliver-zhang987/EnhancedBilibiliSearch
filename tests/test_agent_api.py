@@ -45,7 +45,7 @@ def env(tmp_path, monkeypatch):
     return account
 
 
-def _fake_research(topic, cfg=None, *, logger=None):
+def _fake_research(topic, cfg=None, *, logger=None, cancel_event=None):
     report = types.SimpleNamespace(to_dict=lambda: {"topic": topic, "generated_at": "now",
                                                     "report_type": "general"})
     return types.SimpleNamespace(markdown="# %s report" % topic, report=report,

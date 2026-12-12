@@ -29,7 +29,7 @@ class _FakeResult:
         self.stages = {"selected": [], "failed": []}
 
 
-def _fake_research(topic, cfg=None, *, logger=None):
+def _fake_research(topic, cfg=None, *, logger=None, cancel_event=None):
     if logger:
         logger("search: 10 candidates")
         logger("select: 3 chosen")
@@ -98,6 +98,8 @@ def test_research_lifecycle(client):
     assert data["status"] == "done"
     assert "## 概览" in data["markdown"]
     assert data["report"]["topic"] == "RAG 检索增强"
+    assert data["obsidian_frontmatter"].startswith('---\ntitle: "RAG 检索增强"\n')
+    assert data["markdown"].startswith("# RAG")
     assert data["n_candidates"] == 10
     assert data["n_selected"] == 3
     assert data["n_summarized"] == 2
@@ -118,9 +120,11 @@ def test_unknown_job_404(client):
 def test_overrides_passed_to_config(appmod, monkeypatch):
     captured = {}
 
-    def _capture_research(topic, cfg=None, *, logger=None):
+    def _capture_research(topic, cfg=None, *, logger=None, cancel_event=None):
         captured["max_videos"] = cfg.max_videos
         captured["duration_filter"] = cfg.duration_filter
+        captured["prefer_recent"] = cfg.prefer_recent
+        captured["evidence_cards"] = cfg.evidence_cards
         captured["allow_asr"] = cfg.allow_asr
         captured["query_expand"] = cfg.query_expand
         captured["allow_llm_rerank"] = cfg.allow_llm_rerank
@@ -131,13 +135,13 @@ def test_overrides_passed_to_config(appmod, monkeypatch):
     h = _auth(c)
     r = c.post("/api/research", json={
         "topic": "X", "max_videos": 9, "duration_filter": 4,
-        "allow_asr": True, "query_expand": True, "allow_llm_rerank": True,
+        "allow_asr": True, "query_expand": True, "allow_llm_rerank": True, "evidence_cards": True, "prefer_recent": True,
     }, headers=h)
     job_id = r.json()["job_id"]
     _wait_done(c, job_id, h)
     assert captured == {
         "max_videos": 9, "duration_filter": 4, "allow_asr": True,
-        "query_expand": True, "allow_llm_rerank": True,
+        "query_expand": True, "allow_llm_rerank": True, "evidence_cards": True, "prefer_recent": True,
     }
 
 
@@ -154,3 +158,60 @@ def test_token_required(client):
     assert client.get(f"/api/research/{job_id}").status_code == 401
     assert _wait_done(client, job_id, h)["status"] == "done"
     assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_job_publishes_terminal_payload_under_lock(appmod, monkeypatch, failed):
+    class CheckedJob(appmod._Job):
+        def __setattr__(self, key, value):
+            if key in {"status", "result", "error"} and hasattr(self, "_lock"):
+                assert self._lock.locked()
+            super().__setattr__(key, value)
+
+    job = CheckedJob("test", "RAG")
+
+    def before_publish(*args):
+        assert not job._lock.locked()
+        assert job.snapshot()["status"] == "running"
+        assert job.result is None and job.error is None
+        if failed:
+            raise RuntimeError("test failure")
+
+    monkeypatch.setattr(appmod, "_hist_save", before_publish)
+    appmod._run_job(job, {})
+    snap = job.snapshot()
+    if failed:
+        assert snap["status"] == "error" and "test failure" in snap["error"]
+    else:
+        assert snap["status"] == "done" and snap["report"]["topic"] == "RAG"
+
+
+@pytest.mark.parametrize("agent", [False, True])
+@pytest.mark.parametrize("override", [None, False, True])
+def test_optional_flags_inherit_env_unless_supplied(appmod, monkeypatch, agent, override):
+    monkeypatch.setenv("EBS_AGENT_KEYS", "fixture:offline")
+    flags = ["prefer_recent", "evidence_cards", "allow_asr"]
+    if not agent:
+        flags.extend(["query_expand", "query_suggest", "allow_llm_rerank"])
+    for flag in flags:
+        monkeypatch.setenv("EBS_" + flag.upper(), "off" if override else "on")
+    monkeypatch.setenv("EBS_VS_EVIDENCE", "on")
+    seen = []
+
+    def capture(topic, cfg, **kwargs):
+        seen.append([getattr(cfg, flag) for flag in flags] + [cfg.vs_evidence])
+        return _FakeResult(topic)
+
+    monkeypatch.setattr(appmod, "research", capture)
+    # Run in-line to observe the config actually handed to research by each route.
+    monkeypatch.setattr(appmod._EXECUTOR, "submit", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(appmod._AGENT_REPORT_LIMITER, "is_allowed", lambda _: True)
+    c = TestClient(appmod.create_app())
+    url = "/agent/v1/research" if agent else "/api/research"
+    headers = {"Authorization": "Bearer offline"} if agent else _auth(c)
+    body = {"topic": "虚构纸桥"}
+    if override is not None:
+        body.update(dict.fromkeys(flags, override))
+    assert c.post(url, json=body, headers=headers).is_success
+    expected = override is not False
+    assert seen == [[expected] * len(flags) + [True]]

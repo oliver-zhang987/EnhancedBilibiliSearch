@@ -207,6 +207,11 @@ def _literal(text):
     return re.sub(r"([\\`*_{}\[\]()|!~$])", r"\\\1", html.escape(text.replace("\n", " ").replace("\r", " ")))
 
 
+def _excerpt(text):
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]", " ", text)
+    return _literal(text)
+
+
 def _card_lines(card):
     known = f"{int(card['up_count'])} 位 UP 主"
     if card["unknown_count"]:
@@ -223,11 +228,11 @@ def _card_lines(card):
             for hit in item["hits"]:
                 link = _ts_link(item["bvid"], hit["start"], label)
                 source = SOURCES[hit["source"]]
-                lines.append(f"  - **{role}** {link} {source} {_literal(hit['text'])}")
+                lines.append(f"  - **{role}** {link} {source} {_excerpt(hit['text'])}")
         else:
             link = _ts_link(item["bvid"], item["start_sec"], label)
             prefix = "摘要摘录 " if grounded else ""
-            lines.append(f"  - **{role}** {link} {prefix}{_literal(item['excerpt'])}")
+            lines.append(f"  - **{role}** {link} {prefix}{_excerpt(item['excerpt'])}")
     return lines
 
 

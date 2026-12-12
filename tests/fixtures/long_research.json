@@ -1,0 +1,42 @@
+{
+  "synthetic": true,
+  "topic": "如何制作一段播客",
+  "classification": "how_to",
+  "plan": [
+    {"question": "如何录制开场旁白？", "keyword": "播客 录制开场旁白"},
+    {"question": "如何剪除空白片段？", "keyword": "播客 剪除空白片段"},
+    {"question": "如何导出成品音频？", "keyword": "播客 导出成品音频"}
+  ],
+  "search": {"data": {"result": [
+    {"bvid": "BV_SYNTH_AUDIO", "title": "一小时播客制作课", "duration": "1:00:00"}
+  ]}},
+  "jobs": {
+    "BV_SYNTH_AUDIO": {"status": "done", "result": {"summary": {
+      "media": {"duration": 3600},
+      "tldr": "从旁白录制到成品导出。",
+      "key_points": ["先录制旁白，再剪除空白，最后导出音频"],
+      "chapters": [
+        {"start": 0, "title": "录制开场旁白", "bullets": ["录制一段欢迎语"]},
+        {"start": 240, "title": "建立项目目录"},
+        {"start": 555, "title": "整理访谈素材"},
+        {"start": 900, "title": "给轨道命名"},
+        {"start": 1200, "title": "设置标记"},
+        {"start": 1510, "title": "试听访谈"},
+        {"start": 1800, "title": "剪除空白片段", "bullets": ["删除多余停顿"]},
+        {"start": 2130, "title": "调整音量"},
+        {"start": 2570, "title": "混入背景音乐"},
+        {"start": 2910, "title": "添加片尾"},
+        {"start": 3260, "title": "检查衔接"},
+        {"start": 3510, "title": "导出成品音频", "bullets": ["保存最终音频文件"]}
+      ]
+    }}}
+  },
+  "synthesis": {
+    "overview": "先录制旁白，再剪除空白，最后导出音频[1]。",
+    "steps": [
+      {"n": 1, "title": "录音", "detail": "录制一段欢迎语[1]。", "bvid": "BV_SYNTH_AUDIO", "start_sec": 0},
+      {"n": 2, "title": "剪辑", "detail": "删除多余停顿[1]。", "bvid": "BV_SYNTH_AUDIO", "start_sec": 1800},
+      {"n": 3, "title": "导出", "detail": "保存最终音频文件[1]。", "bvid": "BV_SYNTH_AUDIO", "start_sec": 3510}
+    ]
+  }
+}

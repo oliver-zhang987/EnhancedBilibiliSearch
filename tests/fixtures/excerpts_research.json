@@ -1,0 +1,39 @@
+{
+  "synthetic": true,
+  "vs_evidence": true,
+  "evidence_cards": true,
+  "topic": "虚构纸桥的折法",
+  "classification": "general",
+  "plan": [
+    {"question":"桥面如何折叠？","keyword":"桥面 折叠"},
+    {"question":"桥墩如何固定？","keyword":"桥墩 固定"},
+    {"question":"桥面用什么颜色？","keyword":"桥面 颜色"}
+  ],
+  "search": {"data":{"result":[{"bvid":"BV_SYNTH_BRIDGE","mid":12,"title":"纸桥工坊"}]}},
+  "jobs": {
+    "BV_SYNTH_BRIDGE":{"status":"done","result":{"summary":{
+      "key_points":["桥面折成波纹","桥墩用胶固定"],
+      "chapters":[{"start":4,"title":"纸桥","bullets":["桥面涂成蓝色"]}],
+      "evidence":{
+        "key_points":[
+          {"status":"matched","hits":[{"passage":1,"score":0.92},{"passage":0,"score":0.55}]},
+          {"status":"not_found","hits":[]}
+        ],
+        "chapters":[{"bullets":[{"status":"matched","hits":[{"passage":2,"score":0.64}]}]}],
+        "passages":[
+          {"start":31,"end":35,"text":"再沿着波纹折一次。","source":"asr"},
+          {"start":9.75,"end":12.25,"text":"把桥面折成波纹。","source":"subtitle"},
+          {"start":23,"end":23,"text":"蓝色桥面。","source":"vision"}
+        ]
+      }
+    }}}
+  },
+  "synthesis":{
+    "overview":"桥面折成波纹[1]。",
+    "consensus":["桥面折成波纹[1]。","桥面为蓝色[1]。"],
+    "evidence_cards":[
+      {"section":"consensus","index":1,"support":["V1K1"]},
+      {"section":"consensus","index":2,"background":["V1C1P1"]}
+    ]
+  }
+}

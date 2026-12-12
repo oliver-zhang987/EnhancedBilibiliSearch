@@ -179,10 +179,13 @@ def summarize_selected(
                     raise ValueError("invalid job view")
             except Exception:
                 if j["evidence"]:
-                    # Omission inherits the POST setting. Explicitly disable
-                    # the view for this job on subsequent reads, never resubmit.
-                    j["evidence"] = False
-                    j["query"] = "?include_evidence=false"
+                    # A plain GET inherits the POST setting. Allow one retry
+                    # per job before falling back, within the original deadline.
+                    if j.get("retried_evidence"):
+                        j["evidence"] = False
+                        j["query"] = "?include_evidence=false"
+                    else:
+                        j["retried_evidence"] = True
                 continue  # transient; retry next round
             status = st.get("status")
             if status == "done":

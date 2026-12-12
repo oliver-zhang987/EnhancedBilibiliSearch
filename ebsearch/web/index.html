@@ -1351,12 +1351,12 @@
     var mv = $("maxVideos").value, dur = $("duration").value;
     if (mv) body.max_videos = parseInt(mv, 10);
     if (dur !== "") body.duration_filter = parseInt(dur, 10);
-    if ($("preferRecent").checked) body.prefer_recent = true;
-    if ($("evidenceCards").checked) body.evidence_cards = true;
-    if ($("allowAsr").checked) body.allow_asr = true;
-    if ($("queryExpand").checked) body.query_expand = true;
-    if ($("querySuggest").checked) body.query_suggest = true;
-    if ($("rerank").checked) body.allow_llm_rerank = true;
+    body.prefer_recent = $("preferRecent").checked;
+    body.evidence_cards = $("evidenceCards").checked;
+    body.allow_asr = $("allowAsr").checked;
+    body.query_expand = $("queryExpand").checked;
+    body.query_suggest = $("querySuggest").checked;
+    body.allow_llm_rerank = $("rerank").checked;
 
     $("go").disabled = true;
     clearActiveHist();
@@ -1702,6 +1702,10 @@
       + '<code>' + mm + ":" + ss + "</code>" + (label ? '<span>' + esc(label) + "</span>" : "") + "</a>";
   }
 
+  function excerptHTML(text) {
+    return esc(String(text).replace(/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " "));
+  }
+
   function evidenceCard(rep, section, index) {
     var card = (rep.evidence_cards || []).find(function (c) { return c.section === section && c.index === index; });
     if (!card) return "";
@@ -1716,7 +1720,7 @@
         return rows.map(function (hit) {
           var source = sources[hit.source] || "摘要摘录";
           return "<div><b>" + esc(roles[item.role]) + "</b> " + tsLink(item.bvid, hit.start, "视频 " + item.n)
-            + " " + esc(source) + " " + esc(hit.text) + "</div>";
+            + " " + esc(source) + " " + excerptHTML(hit.text) + "</div>";
         }).join("");
       }).join("") + "</div>";
   }

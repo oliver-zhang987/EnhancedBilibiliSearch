@@ -1,0 +1,39 @@
+{
+  "synthetic": true,
+  "evidence_cards": true,
+  "topic": "虚构灯箱是否适合默认开启渐暗",
+  "classification": "general",
+  "plan": [
+    {"question":"渐暗能否缓解刺眼？","keyword":"灯箱 刺眼"},
+    {"question":"渐暗是否影响校色？","keyword":"灯箱 校色"},
+    {"question":"如何调整亮度？","keyword":"灯箱 调节"}
+  ],
+  "search": {"data":{"result":[
+    {"bvid":"BV_SYNTH_NIGHT","mid":101,"title":"夜间读图"},
+    {"bvid":"BV_SYNTH_DIM","mid":101,"title":"低光演示"},
+    {"bvid":"BV_SYNTH_COLOR","mid":102,"title":"校色实验"},
+    {"bvid":"BV_SYNTH_DIAL","mid":103,"title":"旋钮位置"}
+  ]}},
+  "jobs": {
+    "BV_SYNTH_NIGHT":{"status":"done","result":{"summary":{"chapters":[
+      {"start":0,"title":"夜间","bullets":["建议默认开启渐暗，减少夜间刺眼感。"]}
+    ]}}},
+    "BV_SYNTH_DIM":{"status":"done","result":{"summary":{"chapters":[
+      {"start":75,"title":"暗室","bullets":["建议默认开启渐暗，适应低光环境。"]}
+    ]}}},
+    "BV_SYNTH_COLOR":{"status":"done","result":{"summary":{"chapters":[
+      {"start":110,"title":"校色","bullets":["不建议默认开启渐暗，会干扰校色。"]}
+    ]}}},
+    "BV_SYNTH_DIAL":{"status":"done","result":{"summary":{"chapters":[
+      {"start":43,"title":"操作","bullets":["亮度旋钮在背面。"]}
+    ]}}}
+  },
+  "synthesis":{
+    "overview":"亮度旋钮在背面[4]。",
+    "disagreements":["建议默认开启渐暗[1][2]。","校色时不建议默认开启渐暗[3]。"],
+    "evidence_cards":[
+      {"section":"disagreements","index":1,"support":["V1C1P1","V2C1P1","V1C1P1"],"oppose":["V3C1P1"],"background":["V4C1P1"]},
+      {"section":"disagreements","index":2,"support":["V3C1P1"],"oppose":[],"background":[]}
+    ]
+  }
+}

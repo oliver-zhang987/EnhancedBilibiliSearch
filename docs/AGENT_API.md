@@ -1,11 +1,13 @@
 # Agent API — EBSearch
 
+All examples are synthetic. Replace the example origin with your trusted deployment.
+
 A private API for the operator's own LLM agents: raw Bilibili search, and full
 multi-video research reports.
 
-- Base URL: `https://search.natsuki987.com/agent/v1`
+- Base URL: `https://search.example.invalid/agent/v1`
 - Auth: `Authorization: Bearer <EBS_AGENT_KEY>` — keys are configured server-side in
-  `EBS_AGENT_KEYS` (`name:key,...`, loaded from `/opt/agent/agent.env`). User
+  `EBS_AGENT_KEYS` (`name:key,...`). User
   login tokens are **not** accepted here.
 - Not metered against credits. Per-key caps: `EBS_AGENT_SEARCHES_PER_HOUR`
   (default 120) and `EBS_AGENT_REPORTS_PER_HOUR` (default 20) → HTTP 429.
@@ -41,11 +43,20 @@ Blocks up to `wait` seconds.
 | `topic` | string | — | research topic |
 | `max_videos` | int 1–10 | server default (4) | videos to summarize |
 | `duration_filter` | int | server default | same buckets as `/search` `duration` |
-| `allow_asr` | bool | server default | allow audio transcription for videos without subtitles |
+| `allow_asr` | bool | server default | transcribe when human subtitles are unavailable, including AI-only captions |
+| `prefer_recent` | bool | `EBS_PREFER_RECENT` (false) | reserve at most one place for a relevant candidate from the last 30 days |
+| `evidence_cards` | bool | `EBS_EVIDENCE_CARDS` (false) | request timed evidence for consensus and disagreements |
 | `wait` | int 0–280 | 240 | seconds to block; `0` returns the `job_id` at once |
 | `format` | `"markdown"` \| `"json"` | `"markdown"` | rendered report vs. structured report dict |
 
-```json
+Omit `max_videos`, `duration_filter`, `allow_asr`, `prefer_recent` or `evidence_cards` to inherit
+the corresponding server environment setting. An explicit value overrides it for this job,
+including `false`. The video limit is clamped to 1–10. `EBS_VS_EVIDENCE` is a separate
+server-only setting for [retrieved excerpts](video-evidence.md).
+
+The response contains only the fields applicable to its status and format.
+
+```text
 {"job_id": "…", "topic": "…", "status": "done",          // pending | running | done | error
  "n_candidates": 39, "n_selected": 3, "n_summarized": 3,
  "markdown": "# … — 多视频综合报告 …",                    // format=markdown
@@ -62,13 +73,17 @@ Reports are also saved to the server's history under `agent-<name>`.
 ## Example
 
 ```bash
-. ~/.config/natsuki987/agent-keys.env
+# Provide EBS_AGENT_URL (including /agent/v1) and EBS_AGENT_KEY securely.
 curl -s -X POST "$EBS_AGENT_URL/search" \
   -H "Authorization: Bearer $EBS_AGENT_KEY" -H 'Content-Type: application/json' \
   -d '{"query":"3D高斯泼溅","limit":5}'
 ```
 
 ## Tool definitions (function calling)
+
+These are examples for HTTP adapters. The local stdio MCP server exposes only
+`research_bilibili_topic` with `topic` and optional `max_videos`. See the
+[portable skill](../skills/bilibili-research/SKILL.md) for routing and interpretation.
 
 ```json
 [
@@ -92,7 +107,13 @@ curl -s -X POST "$EBS_AGENT_URL/search" \
       "type": "object",
       "properties": {
         "topic": {"type": "string"},
-        "max_videos": {"type": "integer", "minimum": 1, "maximum": 10}
+        "max_videos": {"type": "integer", "minimum": 1, "maximum": 10},
+        "duration_filter": {"type": "integer"},
+        "prefer_recent": {"type": "boolean"},
+        "evidence_cards": {"type": "boolean"},
+        "allow_asr": {"type": "boolean"},
+        "wait": {"type": "integer", "minimum": 0, "maximum": 280},
+        "format": {"type": "string", "enum": ["markdown", "json"]}
       },
       "required": ["topic"]
     }

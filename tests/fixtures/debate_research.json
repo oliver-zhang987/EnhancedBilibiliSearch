@@ -1,0 +1,36 @@
+{
+  "synthetic": true,
+  "topic": "协作画板是否应默认开启自动对齐",
+  "classification": "general",
+  "plan": [
+    {"question": "自动对齐能否减少排版操作？", "keyword": "画板 排版效率"},
+    {"question": "自动对齐对自由绘制有何影响？", "keyword": "画板 自由绘制"},
+    {"question": "如何临时切换对齐方式？", "keyword": "画板 对齐快捷键"}
+  ],
+  "search": {"data": {"result": [
+    {"bvid": "BV_SYNTH_GRID", "title": "网格排版演示"},
+    {"bvid": "BV_SYNTH_FREE", "title": "自由绘制体验"},
+    {"bvid": "BV_SYNTH_KEY", "title": "画板快捷键演示"}
+  ]}},
+  "jobs": {
+    "BV_SYNTH_GRID": {"status": "done", "result": {"summary": {
+      "tldr": "整齐排列图标时可减少手动调整。",
+      "key_points": ["应默认开启自动对齐", "按住切换键可临时改变对齐方式"],
+      "chapters": [{"start": 30, "title": "网格排版", "bullets": ["一次排列多个图标"]}]
+    }}},
+    "BV_SYNTH_FREE": {"status": "done", "result": {"summary": {
+      "tldr": "自由绘制时吸附会打断笔触。",
+      "key_points": ["不应默认开启自动对齐", "按住切换键可临时改变对齐方式"],
+      "chapters": [{"start": 30, "title": "自由绘制", "bullets": ["保留手绘轨迹"]}]
+    }}},
+    "BV_SYNTH_KEY": {"status": "done", "result": {"summary": {
+      "tldr": "演示临时切换方式。",
+      "key_points": ["按住切换键可临时改变对齐方式"],
+      "chapters": [{"start": 90, "title": "切换键演示"}]
+    }}}
+  },
+  "synthesis": {
+    "overview": "按住切换键可临时改变对齐方式[1][2][3]。",
+    "disagreements": ["应默认开启自动对齐[1]。", "不应默认开启自动对齐[2]。"]
+  }
+}

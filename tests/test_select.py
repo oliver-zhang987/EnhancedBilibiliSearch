@@ -89,3 +89,52 @@ def test_works_without_llm_even_if_flag_on():
     cfg = Config(max_videos=3)
     out = select(_pool(), cfg, TOPIC, use_llm=True, llm_call=None)
     assert [s.hit.bvid for s in out] == [s.hit.bvid for s in select(_pool(), cfg, TOPIC)]
+
+
+def test_recent_slot_after_coverage_and_reranking(monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr("ebsearch.rank.select._now", lambda: now)
+    pool = _pool() + [
+        _hit("BV_NEW", TOPIC, play=7, pubdate=now - 100),
+        _hit("BV_OTHER", TOPIC, play=10, pubdate=now - 200),
+        _hit("BV_TANGENT", "检索", play=10, pubdate=now),
+        _hit("BV_LONG", TOPIC, play=5, duration_sec=3601, pubdate=now),
+        _hit("BV_SHORT", TOPIC, play=5, duration_sec=119, pubdate=now),
+        _hit("BV_VIRAL", "旅行日记", play=9000000, hit_columns=(), pubdate=now),
+    ]
+    cfg = Config(max_videos=2, prefer_recent=True)
+    prompts = []
+
+    def rerank(prompt):
+        prompts.append(prompt)
+        return '{"picks":[{"i":1}]}'
+
+    chosen = select(pool, cfg, TOPIC, coverage={"BV1good00003": {"Q1", "Q2"}},
+                    use_llm=True, llm_call=rerank)
+    assert len(prompts) == 1 and "7播放" not in prompts[0]
+    assert [s.hit.bvid for s in chosen] == ["BV1good00003", "BV_NEW"]
+    assert "覆盖" in chosen[0].reasons["selection_reason"]
+    assert "放宽播放门槛" in chosen[1].reasons["selection_reason"]
+    cfg.max_videos = 10
+    assert {s.hit.bvid for s in select(pool, cfg, TOPIC)} == {
+        "BV1good00001", "BV1good00002", "BV1good00003", "BV_NEW"}
+    cfg.max_videos = 1
+    assert [s.hit.bvid for s in select(pool, cfg, TOPIC)] == ["BV_NEW"]
+
+
+def test_recent_fallback_and_date_boundary(monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr("ebsearch.rank.select._now", lambda: now)
+    cutoff = now - 30 * 86400
+    pool = _pool() + [_hit("BV" + str(ts), TOPIC, pubdate=ts, play=30)
+                      for ts in [0, cutoff - 1, now + 1]]
+    normal = select(pool, Config(max_videos=2), TOPIC)
+    assert all("selection_reason" not in s.reasons for s in normal)
+    cfg = Config(max_videos=2, prefer_recent=True)
+    assert [s.hit for s in select(pool, cfg, TOPIC)] == [s.hit for s in normal]
+    assert not select([_hit("BV_UNRELATED", "Storage", play=5, pubdate=now)], cfg, "RAG")
+    pool.insert(0, _hit("BV_GOOD", TOPIC, pubdate=cutoff))
+    chosen = select(pool, cfg, TOPIC)
+    assert len(chosen) == 2 and chosen[0].hit.bvid == "BV_GOOD"
+    assert "30 天" in chosen[0].reasons["selection_reason"]
+    assert chosen[1].hit.bvid != "BV_GOOD"

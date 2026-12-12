@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "topic": "什么是纸艺山谷折",
+  "classification": "concept",
+  "plan": [
+    {"question": "山谷折的折痕朝向哪里？", "keyword": "纸艺 山谷折 折痕"},
+    {"question": "如何识别示意图？", "keyword": "纸艺 折线符号"},
+    {"question": "山谷折和山峰折有何区别？", "keyword": "纸艺 山峰折 对比"}
+  ],
+  "search": {"data": {"result": [
+    {"bvid": "BV_SYNTH_MISSING", "title": "折线符号表"},
+    {"bvid": "BV_SYNTH_FOLD", "title": "一张纸演示山谷折"}
+  ]}},
+  "jobs": {
+    "BV_SYNTH_MISSING": {"status": "failed"},
+    "BV_SYNTH_FOLD": {"status": "done", "result": {"summary": {
+      "tldr": "从正面看，折痕向下凹。",
+      "key_points": ["山谷折形成凹下的折痕"],
+      "chapters": [{"start": 12, "title": "侧面观察折痕"}]
+    }}}
+  },
+  "synthesis": {
+    "overview": "这次演示从侧面观察折痕[1]。",
+    "glossary": [{"term": "山谷折", "definition": "山谷折形成凹下的折痕[1]。"}],
+    "gaps": ["缺少折线符号对照表"]
+  }
+}

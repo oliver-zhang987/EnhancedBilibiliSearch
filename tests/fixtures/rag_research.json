@@ -1,0 +1,68 @@
+{
+  "synthetic": true,
+  "topic": "如何搭建 RAG 知识库",
+  "plan": [
+    {"question": "如何切分文档？", "keyword": "RAG 文本切分"},
+    {"question": "如何召回相关资料？", "keyword": "RAG 检索"},
+    {"question": "如何生成答案？", "keyword": "RAG 生成"}
+  ],
+  "search": {
+    "code": 0,
+    "data": {
+      "result": [
+        {"bvid": "BV_SYNTH_SHORT", "title": "RAG 速览", "duration": "01:59", "play": 500000, "hit_columns": ["title", "tag"]},
+        {"bvid": "BV_SYNTH_LONG", "title": "RAG 全集", "duration": "1:00:01", "play": 500000, "hit_columns": ["title", "tag"]},
+        {"bvid": "BV_SYNTH_LOW", "title": "RAG 知识库", "duration": "20:00", "play": 999, "hit_columns": ["title", "tag"]},
+        {"bvid": "BV_SYNTH_NOISE", "title": "晚饭吃什么", "duration": "20:00", "play": 500000, "hit_columns": ["description"]},
+        {"bvid": "BV_SYNTH_LOOKUP", "title": "卡片箱里的<em>RAG</em>！", "duration": "15:00", "play": 90000, "hit_columns": ["title", "tag"]},
+        {"bvid": "BV_SYNTH_INDEX", "title": "用玩具图书馆搭建 RAG 知识库", "duration": "20:00", "play": 30000, "hit_columns": ["title"]},
+        {"bvid": "BV_SYNTH_COMPARE", "title": "两种 RAG 检索方案对比", "duration": "10:00", "play": 20000, "hit_columns": ["tag"]},
+        {"bvid": "BV_SYNTH_LOOKUP", "title": "重复结果", "duration": "15:00", "play": 90000}
+      ]
+    }
+  },
+  "jobs": {
+    "BV_SYNTH_LOOKUP": {
+      "status": "done", "from_cache": true,
+      "result": {
+        "transcript": {"origin": "subtitle"},
+        "cost": {"estimate": {"currency": "CNY", "amount": 0.0032}},
+        "summary": {
+          "media": {"id": "BV_SYNTH_LOOKUP", "uploader": "示例UP主A"},
+          "tldr": "从卡片箱找出相关条目，再让模型回答。",
+          "key_points": ["检索图书卡片"],
+          "chapters": [
+            {"start": 12, "title": "卡片箱中的资料"},
+            {"start": 145, "title": "检索借阅记录"}
+          ]
+        }
+      }
+    },
+    "BV_SYNTH_INDEX": {
+      "status": "done", "from_cache": false,
+      "result": {
+        "transcript": {"origin": "subtitle"},
+        "summary": {
+          "media": {"id": "BV_SYNTH_INDEX", "uploader": "示例UP主B"},
+          "tldr": "将图书目录分段，用召回的条目构造提示。",
+          "key_points": ["文本切分", "检索和生成"],
+          "chapters": [
+            {"start": 320, "title": "按书架切分目录"},
+            {"start": 755, "title": "生成书目推荐"}
+          ]
+        }
+      }
+    }
+  },
+  "rerank": {"picks": [{"i": 0}, {"i": 1}]},
+  "classification": "how_to",
+  "synthesis": {
+    "overview": "知识库问答先检索，再生成答案[1][2]。",
+    "themes": [{"title": "数据准备", "summary": "按段切分文档[2]。", "video_bvids": ["BV_SYNTH_INDEX"]}],
+    "steps": [
+      {"n": 1, "title": "切分", "detail": "设置切分参数[2]。", "bvid": "BV_SYNTH_INDEX", "start_sec": 320},
+      {"n": 2, "title": "检索", "detail": "召回相关片段[1]。", "bvid": "BV_SYNTH_LOOKUP", "start_sec": 145},
+      {"n": 3, "title": "生成", "detail": "将资料填入提示[2]。", "bvid": "BV_SYNTH_INDEX", "start_sec": 755}
+    ]
+  }
+}

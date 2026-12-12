@@ -71,7 +71,7 @@ def _auth(t):
     return {"Authorization": "Bearer " + t}
 
 
-def _fake_research(topic, cfg=None, *, logger=None):
+def _fake_research(topic, cfg=None, *, logger=None, cancel_event=None):
     report = types.SimpleNamespace(to_dict=lambda: {"topic": topic, "generated_at": "now",
                                                     "report_type": "general"})
     return types.SimpleNamespace(markdown="# report", report=report,
@@ -173,3 +173,17 @@ def test_fanout_451_does_not_affect_other_videos(monkeypatch):
     assert by_bvid[blocked].ok is False
     assert by_bvid[blocked].error == "已按创作者要求跳过"
     assert by_bvid[fine].ok is True and by_bvid[fine].summary == {"tldr": "好"}
+
+
+def test_web_video_cap_before_charging(client, app_mod, monkeypatch):
+    monkeypatch.setenv("EBS_MAX_VIDEOS", "99")
+    queued = []
+    monkeypatch.setattr(app_mod._EXECUTOR, "submit", lambda *args: queued.append(args))
+    headers = _auth(_activate(client))
+    for n in (-1, 0, 11):
+        assert client.post("/api/research", json={"topic": "x", "max_videos": n},
+                           headers=headers).status_code == 422
+    assert client.post("/api/research", json={"topic": "x"}, headers=headers).status_code == 202
+    (_, job, overrides), = queued
+    assert overrides["max_videos"] == 10
+    assert job.charged == 100

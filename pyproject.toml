@@ -12,12 +12,14 @@ license = { text = "MIT" }
 dependencies = []  # core runs on the standard library only (urllib) — no installs needed
 
 [project.optional-dependencies]
+mcp = ["mcp>=1.30,<2"]
 server = ["fastapi>=0.110", "uvicorn>=0.27"]
-dev = ["pytest>=7", "fastapi>=0.110", "uvicorn>=0.27", "httpx>=0.27"]
-all = ["fastapi>=0.110", "uvicorn>=0.27", "pytest>=7", "httpx>=0.27"]
+dev = ["mcp>=1.30,<2; python_version >= '3.10'", "pytest>=7", "PyYAML>=6", "fastapi>=0.110", "uvicorn>=0.27", "httpx>=0.27"]
+all = ["mcp>=1.30,<2; python_version >= '3.10'", "fastapi>=0.110", "uvicorn>=0.27", "pytest>=7", "PyYAML>=6", "httpx>=0.27"]
 
 [project.scripts]
 ebsearch = "ebsearch.cli:main"
+ebsearch-mcp = "ebsearch.mcp_server:main"
 ebsearch-server = "ebsearch.server.app:main"
 
 [tool.setuptools.packages.find]
@@ -27,4 +29,4 @@ include = ["ebsearch*"]
 "ebsearch.web" = ["*.html"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "ebsearch/classify/tests"]
